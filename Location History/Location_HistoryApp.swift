@@ -17,6 +17,8 @@ struct Location_HistoryApp: App {
         let schema = Schema([
             LocationVisit.self,
             Geofence.self,
+            VisitCategory.self,
+            CustomLocationName.self,
         ])
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
 

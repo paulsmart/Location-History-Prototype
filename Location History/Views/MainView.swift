@@ -117,6 +117,13 @@ struct MainView: View {
         }
         .onAppear {
             trackingService.setModelContext(modelContext)
+            
+            // Initialize system categories if needed
+            Task {
+                await MainActor.run {
+                    VisitCategory.initializeSystemCategories(in: modelContext)
+                }
+            }
         }
     }
 }

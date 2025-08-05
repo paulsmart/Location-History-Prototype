@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var showAdvancedSettings = false
     @Environment(\.dismiss) private var dismiss
     @State private var trackingPaused = false
+    @State private var showingAPIKeys = false
     
     var body: some View {
         NavigationStack {
@@ -161,6 +162,23 @@ struct SettingsView: View {
                             }
                             .pickerStyle(.segmented)
                         }
+                        
+                        // Custom location radius
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Custom Location Matching Radius")
+                                .font(.subheadline)
+                            
+                            HStack {
+                                Slider(value: $configuration.customLocationRadius, in: 10...200, step: 10)
+                                Text("\(Int(configuration.customLocationRadius))m")
+                                    .frame(width: 50)
+                                    .monospacedDigit()
+                            }
+                            
+                            Text("Locations within this radius will share custom names")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
                     }
                     .padding()
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
@@ -203,6 +221,12 @@ struct SettingsView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.bordered)
+                        
+                        Button(action: { showingAPIKeys = true }) {
+                            Label("Third-Party API Keys", systemImage: "key.horizontal")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.bordered)
                     }
                     .padding()
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
@@ -211,6 +235,12 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Data Management")
                             .font(.headline)
+                        
+                        NavigationLink(destination: ImportView()) {
+                            Label("Import from Day One", systemImage: "square.and.arrow.down")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.bordered)
                         
                         NavigationLink(destination: ExportView(visits: visits)) {
                             Label("Export Location History", systemImage: "square.and.arrow.up")
@@ -262,6 +292,9 @@ struct SettingsView: View {
                         dismiss()
                     }
                 }
+            }
+            .sheet(isPresented: $showingAPIKeys) {
+                APIKeysSettingsView()
             }
         }
     }

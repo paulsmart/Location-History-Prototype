@@ -2,22 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.locationhistory.geocoding</string>
+		<string>com.locationhistory.cleanup</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
 		<string>fetch</string>
 		<string>processing</string>
-	</array>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Location History tracks your location continuously to build a comprehensive history of places you visit. This data is stored locally on your device.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Location History needs access to your location to track and record the places you visit.</string>
-	<key>NSLocationAlwaysUsageDescription</key>
-	<string>Location History needs continuous location access to automatically track your visits even when the app is in the background.</string>
-	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array>
-		<string>com.locationhistory.geocoding</string>
-		<string>com.locationhistory.cleanup</string>
 	</array>
 </dict>
 </plist>

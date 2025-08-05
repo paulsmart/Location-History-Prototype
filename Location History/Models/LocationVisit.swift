@@ -38,6 +38,26 @@ final class LocationVisit {
     var placeResolutionTime: TimeInterval?
     var isCloudResolved: Bool
     
+    // Categories and Tags
+    var category: VisitCategory?
+    var tags: [String] = []
+    var notes: String?
+    var isFavorite: Bool = false
+    
+    // Activity tracking
+    var activityType: String?
+    var activityConfidence: String?
+    
+    // Custom naming
+    var hasCustomName: Bool = false
+    var originalPlaceName: String?
+    
+    // Import metadata
+    var isImported: Bool = false
+    var importSource: String?
+    var importDate: Date?
+    var dayOneUUID: String?
+    
     init(
         latitude: Double,
         longitude: Double,

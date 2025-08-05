@@ -10,11 +10,14 @@ import MapKit
 
 struct VisitDetailView: View {
     let visit: LocationVisit
+    let configuration: TrackingConfiguration
     @Environment(\.dismiss) private var dismiss
     @State private var region: MKCoordinateRegion
+    @State private var showingEditView = false
     
-    init(visit: LocationVisit) {
+    init(visit: LocationVisit, configuration: TrackingConfiguration) {
         self.visit = visit
+        self.configuration = configuration
         self._region = State(initialValue: MKCoordinateRegion(
             center: visit.coordinate,
             span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
@@ -39,6 +42,10 @@ struct VisitDetailView: View {
                     LocationInfoView(visit: visit)
                         .padding(.horizontal)
                     
+                    // Nearby Landmarks
+                    NearbyLandmarksView(coordinate: visit.coordinate)
+                        .padding(.vertical)
+                    
                     // Copy Coordinates Button
                     Button(action: copyCoordinates) {
                         Label("Copy Coordinates", systemImage: "doc.on.doc")
@@ -52,11 +59,23 @@ struct VisitDetailView: View {
             .navigationTitle("Visit Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Edit") {
+                        showingEditView = true
+                    }
+                }
+                
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done") {
                         dismiss()
                     }
                 }
+            }
+            .sheet(isPresented: $showingEditView) {
+                VisitDetailEditView(visit: visit, configuration: configuration, onDelete: {
+                    // On delete, dismiss this detail view
+                    dismiss()
+                })
             }
         }
     }

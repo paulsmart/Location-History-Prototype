@@ -7,10 +7,12 @@
 
 import SwiftUI
 import Combine
+import SwiftData
 
 struct TimelineView: View {
     let visits: [LocationVisit]
     @ObservedObject var trackingService: LocationTrackingService
+    @Environment(\.modelContext) private var modelContext
     @State private var selectedVisit: LocationVisit?
     @State private var showingDetails = false
     @State private var searchText = ""
@@ -19,6 +21,8 @@ struct TimelineView: View {
     @State private var filterEndDate: Date?
     @State private var filterMinDuration: TimeInterval = 0
     @State private var filterCategories: Set<String> = []
+    @State private var showingDeleteConfirmation = false
+    @State private var visitToDelete: LocationVisit?
     
     var filteredVisits: [LocationVisit] {
         visits.filter { visit in
@@ -231,7 +235,17 @@ struct TimelineView: View {
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     selectedVisit = visit
-                                    showingDetails = true
+                                    // Small delay to ensure the binding is set properly
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                        showingDetails = true
+                                    }
+                                }
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button(role: .destructive) {
+                                        deleteVisit(visit)
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
                                 }
                         }
                     }
@@ -243,7 +257,7 @@ struct TimelineView: View {
         }
         .sheet(isPresented: $showingDetails) {
             if let visit = selectedVisit {
-                VisitDetailView(visit: visit)
+                VisitDetailView(visit: visit, configuration: trackingService.configuration)
             }
         }
         .sheet(isPresented: $showingFilters) {
@@ -281,6 +295,23 @@ struct TimelineView: View {
     private func getAllCategories() -> [String] {
         let categories = visits.compactMap { $0.placeCategory }
         return Array(Set(categories)).sorted()
+    }
+    
+    private func deleteVisit(_ visit: LocationVisit) {
+        // If this is the active visit, clear it from tracking service
+        if trackingService.activeVisit?.id == visit.id {
+            trackingService.activeVisit = nil
+        }
+        
+        // Delete from model context
+        modelContext.delete(visit)
+        
+        // Save changes
+        do {
+            try modelContext.save()
+        } catch {
+            print("Failed to delete visit: \(error)")
+        }
     }
 }
 

@@ -20,6 +20,7 @@ class LocationTrackingService: NSObject, ObservableObject {
     var authorizationStatus: CLAuthorizationStatus = .notDetermined
     var activeVisit: LocationVisit?
     var recentLocations: [CLLocation] = []
+    var currentActivity: ActivityType = .unknown
     
     // Tracking metrics
     var totalUpdatesReceived = 0
@@ -46,6 +47,12 @@ class LocationTrackingService: NSObject, ObservableObject {
     // Deduplication
     private let deduplicator = LocationDeduplicator()
     
+    // Activity Recognition
+    private let activityManager = ActivityRecognitionManager()
+    
+    // Custom Location Names
+    private let locationNameManager = LocationNameManager()
+    
     // Analytics
     private var sessionStartTime: Date?
     private var updateFrequencyTimer: Timer?
@@ -68,6 +75,7 @@ class LocationTrackingService: NSObject, ObservableObject {
         
         super.init()
         setupLocationManager()
+        setupActivityRecognition()
         
         // Automatically start tracking when initialized
         requestLocationPermissionsAndStartTracking()
@@ -102,8 +110,48 @@ class LocationTrackingService: NSObject, ObservableObject {
         }
     }
     
+    private func setupActivityRecognition() {
+        // Set up activity recognition callback
+        activityManager.onActivityChanged = { [weak self] activity, confidence in
+            guard let self = self else { return }
+            
+            // Update current activity
+            self.currentActivity = activity
+            
+            // Only adapt if adaptive power mode is enabled
+            guard self.configuration.adaptivePowerMode else { return }
+            
+            // Get recommended settings for the activity
+            let (accuracy, distanceFilter) = self.activityManager.recommendedSettings(for: activity)
+            
+            // Apply adaptive settings
+            self.applyAdaptiveSettings(accuracy: accuracy, distanceFilter: distanceFilter)
+            
+            // Log the change
+            print("Activity changed to \(activity.rawValue) with \(confidence.description) confidence")
+            print("Adjusted accuracy: \(accuracy), distance filter: \(distanceFilter)")
+        }
+    }
+    
+    private func applyAdaptiveSettings(accuracy: CLLocationAccuracy, distanceFilter: CLLocationDistance) {
+        // Only adjust if significantly different
+        let accuracyChanged = abs(locationManager.desiredAccuracy - accuracy) > 0.1
+        let filterChanged = abs(locationManager.distanceFilter - distanceFilter) > 5
+        
+        if accuracyChanged || filterChanged {
+            locationManager.desiredAccuracy = accuracy
+            locationManager.distanceFilter = distanceFilter
+            
+            // Update configuration to reflect current settings
+            configuration.desiredAccuracy = accuracy
+            configuration.distanceFilter = distanceFilter
+        }
+    }
+    
     func setModelContext(_ context: ModelContext) {
         self.modelContext = context
+        locationNameManager.setModelContext(context)
+        locationNameManager.configuration = configuration
     }
     
     private func requestLocationPermissionsAndStartTracking() {
@@ -148,6 +196,7 @@ class LocationTrackingService: NSObject, ObservableObject {
         locationManager.stopUpdatingLocation()
         locationManager.stopMonitoringSignificantLocationChanges()
         visitManager?.stopMonitoringVisits()
+        activityManager.stopMonitoring()
         
         isTracking = false
         sessionStartTime = nil
@@ -163,6 +212,12 @@ class LocationTrackingService: NSObject, ObservableObject {
     private func beginLocationUpdates() {
         isTracking = true
         sessionStartTime = Date()
+        
+        // Start activity monitoring if permission is available
+        // Note: Motion permission will be requested on first use
+        if configuration.adaptivePowerMode {
+            activityManager.startMonitoring()
+        }
         
         // Track session start
         AnalyticsManager.shared.track(.sessionStarted(config: configuration.name))
@@ -337,19 +392,39 @@ class LocationTrackingService: NSObject, ObservableObject {
             arrivalDate: locations.first!.timestamp
         )
         
-        // Resolve place name
-        if let place = try? await placeResolver.resolvePlace(for: coordinate) {
-            visit.placeName = place.name
-            visit.placeCategory = place.category
-            visit.confidence = place.confidence
-            visit.address = place.address
-            visit.placeResolutionMethod = place.resolutionMethod
-            visit.isCloudResolved = place.isCloudResolved
+        // Check for custom name first
+        if let customName = locationNameManager.customName(for: coordinate) {
+            visit.placeName = customName.name
+            visit.hasCustomName = true
+            
+            // Still resolve the place for additional info but store as original
+            if let place = try? await placeResolver.resolvePlace(for: coordinate) {
+                visit.originalPlaceName = place.name
+                visit.placeCategory = place.category
+                visit.confidence = place.confidence
+                visit.address = place.address
+                visit.placeResolutionMethod = place.resolutionMethod
+                visit.isCloudResolved = place.isCloudResolved
+            }
+        } else {
+            // Resolve place name normally
+            if let place = try? await placeResolver.resolvePlace(for: coordinate) {
+                visit.placeName = place.name
+                visit.placeCategory = place.category
+                visit.confidence = place.confidence
+                visit.address = place.address
+                visit.placeResolutionMethod = place.resolutionMethod
+                visit.isCloudResolved = place.isCloudResolved
+            }
         }
         
         // Save additional metadata
         visit.trackingMode = configuration.trackingMode.rawValue
         visit.batteryLevel = UIDevice.current.batteryLevel
+        
+        // Save activity information
+        visit.activityType = currentActivity.rawValue
+        visit.activityConfidence = activityManager.confidence.description
         
         activeVisit = visit
         modelContext?.insert(visit)

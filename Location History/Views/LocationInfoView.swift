@@ -98,6 +98,60 @@ struct LocationInfoView: View {
                 }
             }
             
+            // Category and Tags
+            if visit.category != nil || !visit.tags.isEmpty || visit.isFavorite {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Label("Category & Tags", systemImage: "tag.fill")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        if visit.isFavorite {
+                            Image(systemName: "star.fill")
+                                .foregroundColor(.yellow)
+                                .font(.caption)
+                        }
+                    }
+                    
+                    // Category
+                    if let category = visit.category {
+                        HStack {
+                            Image(systemName: category.icon)
+                                .foregroundColor(category.color)
+                            Text(category.name)
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                        }
+                    }
+                    
+                    // Tags
+                    if !visit.tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                ForEach(visit.tags, id: \.self) { tag in
+                                    Text(tag)
+                                        .font(.caption)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(Color(.systemGray5)))
+                                }
+                            }
+                        }
+                    }
+                    
+                    // Notes
+                    if let notes = visit.notes {
+                        Text(notes)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .padding(.top, 4)
+                    }
+                }
+                .padding()
+                .background(Color(.systemGray6))
+                .cornerRadius(10)
+            }
+            
             // Time Information
             TimeInfoSection(visit: visit)
             

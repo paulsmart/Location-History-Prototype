@@ -41,6 +41,9 @@ class TrackingConfiguration: ObservableObject {
     var debugLoggingEnabled = true
     var metricsCollectionEnabled = true
     
+    // Custom Location Names
+    var customLocationRadius: Double = 50.0 // meters
+    
     // Computed properties
     var accuracyLabel: String {
         switch desiredAccuracy {

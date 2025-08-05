@@ -257,8 +257,10 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Location-History-Info.plist";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Location History tracks your visits to create a personal\n  location timeline. Your data stays on your device.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location History needs access to show your current\n  location on the map.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Location History tracks your location continuously to build a comprehensive history of places you visit. This data is stored locally on your device.";
+				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Location History needs continuous location access to automatically track your visits even when the app is in the background.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location History needs access to your location to track and record the places you visit.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "Location History uses motion and activity data to optimize battery\n   usage by adjusting tracking accuracy based on whether you're stationary,\n   walking, or driving.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -292,8 +294,10 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Location-History-Info.plist";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Location History tracks your visits to create a personal\n  location timeline. Your data stays on your device.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location History needs access to show your current\n  location on the map.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Location History tracks your location continuously to build a comprehensive history of places you visit. This data is stored locally on your device.";
+				INFOPLIST_KEY_NSLocationAlwaysUsageDescription = "Location History needs continuous location access to automatically track your visits even when the app is in the background.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Location History needs access to your location to track and record the places you visit.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "Location History uses motion and activity data to optimize battery\n   usage by adjusting tracking accuracy based on whether you're stationary,\n   walking, or driving.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
