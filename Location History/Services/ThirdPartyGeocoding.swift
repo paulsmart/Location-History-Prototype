@@ -235,20 +235,20 @@ class GooglePlacesGeocoder: ThirdPartyGeocoder {
     }
 }
 
-// MARK: - Foursquare Implementation (v3 API)
+// MARK: - Foursquare Implementation (Places API)
 /**
- * Modernized Foursquare Places API v3 implementation.
+ * Foursquare Places API implementation (2025 version).
  * 
- * Key changes from previous attempts:
- * - Correct endpoint: https://api.foursquare.com/v3/places/search
- * - Authorization header uses API key directly without "Bearer" prefix
+ * Key points:
+ * - New endpoint: https://places-api.foursquare.com/places/search
+ * - Authorization: Bearer <Service Key>
+ * - Required header: X-Places-Api-Version: 2025-06-17
  * - Uses 'll' and 'radius' parameters for location-based search
- * - Enhanced error handling and debugging
- * - Updated response parsing for nearby endpoint format
+ * - Service Keys are obtained from the Developer Console
  */
 class FoursquareGeocoder: ThirdPartyGeocoder {
     let service = GeocodingService.foursquare
-    private let baseURL = "https://api.foursquare.com/v3/places"
+    private let baseURL = "https://places-api.foursquare.com/places"
     
     func searchNearby(coordinate: CLLocationCoordinate2D, radius: Double) async throws -> [UnifiedPlace] {
         guard let apiKey = APIKeysManager.shared.foursquareAPIKey else {
@@ -264,13 +264,14 @@ class FoursquareGeocoder: ThirdPartyGeocoder {
         ]
         
         var request = URLRequest(url: components.url!)
-        // Foursquare v3 uses API key directly without Bearer prefix
-        request.setValue(apiKey, forHTTPHeaderField: "Authorization")
+        // Foursquare Places API uses Bearer token with Service Key
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("2025-06-17", forHTTPHeaderField: "X-Places-Api-Version")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         
         let (data, response) = try await URLSession.shared.data(for: request)
         
-        print("Foursquare v3 URL: \(components.url!)")
+        print("Foursquare Places API URL: \(components.url!)")
         if let httpResponse = response as? HTTPURLResponse {
             print("Foursquare response status: \(httpResponse.statusCode)")
             if httpResponse.statusCode != 200 {
@@ -316,7 +317,7 @@ class FoursquareGeocoder: ThirdPartyGeocoder {
                 )
             }
         } catch {
-            print("Foursquare v3 decoding error: \(error)")
+            print("Foursquare Places API decoding error: \(error)")
             print("Response data: \(String(data: data, encoding: .utf8) ?? "Unable to decode")")
             throw GeocodingError.networkError(error)
         }

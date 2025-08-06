@@ -82,6 +82,24 @@ class TrackingConfiguration: ObservableObject {
         $0.adaptivePowerMode = true
         $0.significantLocationChangesEnabled = true
     }
+    
+    static let journaling = TrackingConfiguration().apply {
+        $0.name = "Journaling"
+        $0.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        $0.distanceFilter = 50.0
+        $0.trackingMode = .adaptive
+        $0.adaptivePowerMode = true
+        $0.visitMonitoringEnabled = true
+        $0.significantLocationChangesEnabled = true
+        $0.minimumVisitDuration = 300 // 5 minutes
+        $0.placeResolutionRadius = 75.0
+        $0.customLocationRadius = 150.0 // Group related locations
+        $0.showsBackgroundLocationIndicator = false // Less intrusive
+        $0.useCloudPlaceResolution = true // Better place names
+        $0.activityType = .other // Better for mixed use
+        $0.lowBatteryThreshold = 0.15 // More conservative
+        $0.criticalBatteryThreshold = 0.05
+    }
 }
 
 enum TrackingMode: String, CaseIterable {

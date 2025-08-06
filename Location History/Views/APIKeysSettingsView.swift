@@ -45,16 +45,16 @@ struct APIKeysSettingsView: View {
                         .textFieldStyle(.roundedBorder)
                     
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Enter your Foursquare Service API key")
+                        Text("Enter your Foursquare Service Key")
                             .font(.caption)
                             .foregroundColor(.secondary)
                         Text("• From 'Service API Keys' section")
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        Text("• NOT the Legacy API key (fsq3...)")
+                        Text("• Used for Places API access")
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        Text("• Should NOT start with 'fsq3'")
+                        Text("• Format: Bearer <Service Key>")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -271,7 +271,7 @@ struct APIKeysSettingsView: View {
     }
     
     private func testFoursquareAPI(apiKey: String, coordinate: CLLocationCoordinate2D) async -> Bool {
-        let url = URL(string: "https://api.foursquare.com/v3/places/search")!
+        let url = URL(string: "https://places-api.foursquare.com/places/search")!
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "ll", value: "\(coordinate.latitude),\(coordinate.longitude)"),
@@ -281,10 +281,11 @@ struct APIKeysSettingsView: View {
         
         print("Foursquare URL: \(components.url!)")
         var request = URLRequest(url: components.url!)
-        // Foursquare v3 uses API key directly without Bearer prefix
-        request.setValue(apiKey, forHTTPHeaderField: "Authorization")
+        // Foursquare Places API uses Bearer token with Service Key
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("2025-06-17", forHTTPHeaderField: "X-Places-Api-Version")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        print("Foursquare Authorization header: \(apiKey)")
+        print("Foursquare Authorization header: Bearer \(apiKey)")
         
         do {
             let (data, response) = try await URLSession.shared.data(for: request)

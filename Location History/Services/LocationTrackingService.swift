@@ -45,7 +45,7 @@ class LocationTrackingService: NSObject, ObservableObject {
     private let batteryMonitor = BatteryMonitor()
     
     // Deduplication
-    private let deduplicator = LocationDeduplicator()
+    private let deduplicator: LocationDeduplicator
     
     // Activity Recognition
     private let activityManager = ActivityRecognitionManager()
@@ -57,7 +57,7 @@ class LocationTrackingService: NSObject, ObservableObject {
     private var sessionStartTime: Date?
     private var updateFrequencyTimer: Timer?
     
-    init(configuration: TrackingConfiguration = TrackingConfiguration()) {
+    init(configuration: TrackingConfiguration = TrackingConfiguration.journaling) {
         self.configuration = configuration
         
         let compositeResolver = CompositePlaceResolver(
@@ -72,6 +72,7 @@ class LocationTrackingService: NSObject, ObservableObject {
         
         self.placeResolver = compositeResolver
         self.batchGeocoder = BatchGeocoder(placeResolver: compositeResolver)
+        self.deduplicator = LocationDeduplicator(configuration: configuration)
         
         super.init()
         setupLocationManager()

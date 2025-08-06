@@ -10,12 +10,20 @@ import CoreLocation
 
 class LocationDeduplicator {
     // Thresholds for considering locations as "same"
-    private let distanceThreshold: CLLocationDistance = 50.0 // meters
-    private let timeThreshold: TimeInterval = 300 // 5 minutes
+    private let distanceThreshold: CLLocationDistance
+    private let timeThreshold: TimeInterval
+    private let mergeTimeWindow: TimeInterval
     private let accuracyImprovement: Double = 0.8 // 20% better accuracy
     
     private var lastRecordedLocation: CLLocation?
     private var lastRecordedVisit: LocationVisit?
+    
+    init(configuration: TrackingConfiguration = TrackingConfiguration.journaling) {
+        // Use configuration values for journaling-optimized deduplication
+        self.distanceThreshold = configuration.customLocationRadius / 2 // Use half the custom radius
+        self.timeThreshold = 600 // 10 minutes for journaling
+        self.mergeTimeWindow = 1800 // 30 minutes merge window for journaling
+    }
     
     func shouldRecordLocation(_ newLocation: CLLocation) -> Bool {
         guard let lastLocation = lastRecordedLocation else {
@@ -58,7 +66,7 @@ class LocationDeduplicator {
             let timeSinceLastVisit = newVisit.arrivalDate.timeIntervalSince(lastVisit.departureDate ?? lastVisit.arrivalDate)
             
             // If we left and came back quickly, merge into one visit
-            if timeSinceLastVisit < 600 { // 10 minutes
+            if timeSinceLastVisit < mergeTimeWindow {
                 // Extend the previous visit instead
                 lastVisit.departureDate = newVisit.departureDate ?? Date()
                 return false
@@ -86,7 +94,7 @@ class LocationDeduplicator {
             // Check if should merge
             let timeBetween = nextVisit.arrivalDate.timeIntervalSince(currentVisit.departureDate ?? currentVisit.arrivalDate)
             
-            if distance < distanceThreshold && timeBetween < 600 { // 10 min
+            if distance < distanceThreshold && timeBetween < mergeTimeWindow {
                 // Merge visits
                 currentVisit.departureDate = nextVisit.departureDate ?? nextVisit.arrivalDate
                 

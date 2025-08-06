@@ -64,19 +64,47 @@ struct SettingsView: View {
                     
                     // Presets
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Quick Presets")
-                            .font(.headline)
+                        HStack {
+                            Text("Quick Presets")
+                                .font(.headline)
+                            
+                            Spacer()
+                            
+                            if configuration.name == "Journaling" {
+                                Label("Journaling Mode Active", systemImage: "book.fill")
+                                    .font(.caption)
+                                    .foregroundColor(.blue)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        Capsule()
+                                            .fill(Color.blue.opacity(0.1))
+                                    )
+                            }
+                        }
                         
                         HStack(spacing: 12) {
-                            PresetButton(title: "High\nAccuracy", icon: "location.circle.fill") {
+                            PresetButton(
+                                title: "Journaling",
+                                icon: "book.fill",
+                                isActive: configuration.name == "Journaling"
+                            ) {
+                                applyPreset(.journaling)
+                            }
+                            
+                            PresetButton(
+                                title: "High\nAccuracy",
+                                icon: "location.circle.fill",
+                                isActive: configuration.name == "High Accuracy"
+                            ) {
                                 applyPreset(.highAccuracy)
                             }
                             
-                            PresetButton(title: "Balanced", icon: "speedometer") {
-                                applyPreset(.balanced)
-                            }
-                            
-                            PresetButton(title: "Battery\nSaver", icon: "battery.100") {
+                            PresetButton(
+                                title: "Battery\nSaver",
+                                icon: "battery.100",
+                                isActive: configuration.name == "Battery Saver"
+                            ) {
                                 applyPreset(.batterySaver)
                             }
                         }
@@ -322,6 +350,7 @@ struct SettingsView: View {
 struct PresetButton: View {
     let title: String
     let icon: String
+    var isActive: Bool = false
     let action: () -> Void
     
     var body: some View {
@@ -335,8 +364,15 @@ struct PresetButton: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 80)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.blue.opacity(0.1)))
-            .foregroundColor(.blue)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isActive ? Color.blue : Color.blue.opacity(0.1))
+            )
+            .foregroundColor(isActive ? .white : .blue)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(isActive ? Color.blue : Color.clear, lineWidth: 2)
+            )
         }
     }
 }
