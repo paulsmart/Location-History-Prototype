@@ -17,6 +17,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var trackingPaused = false
     @State private var showingAPIKeys = false
+    @AppStorage("journalDisplayMode") private var journalDisplayMode = "comfortable"
     
     var body: some View {
         NavigationStack {
@@ -259,6 +260,35 @@ struct SettingsView: View {
                     .padding()
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
                     
+                    // Journal Preferences
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Journal Preferences")
+                            .font(.headline)
+                        
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Display Mode")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                            
+                            Picker("Journal Display Mode", selection: $journalDisplayMode) {
+                                Label("Comfortable", systemImage: "rectangle.grid.1x2")
+                                    .tag("comfortable")
+                                Label("Dense", systemImage: "list.bullet")
+                                    .tag("dense")
+                            }
+                            .pickerStyle(.segmented)
+                            
+                            Text(journalDisplayMode == "comfortable" ? 
+                                 "Cards with photos and moods for emotional journaling" : 
+                                 "Compact list view for quick daily review")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .padding(.top, 4)
+                        }
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
+                    
                     // Data Management
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Data Management")
@@ -278,6 +308,12 @@ struct SettingsView: View {
                         
                         NavigationLink(destination: PrivacyDashboardView(trackingService: trackingService)) {
                             Label("Privacy Dashboard", systemImage: "lock.shield")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.bordered)
+                        
+                        NavigationLink(destination: AnalyticsDashboardView(trackingService: trackingService, visits: visits)) {
+                            Label("Analytics Dashboard", systemImage: "chart.xyaxis.line")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.bordered)

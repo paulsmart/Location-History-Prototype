@@ -58,6 +58,13 @@ final class LocationVisit {
     var importDate: Date?
     var dayOneUUID: String?
     
+    // Journal-specific properties
+    var mood: String? // Emoji representation of mood
+    var userMemory: String? // User's journal entry/memory
+    var weatherCondition: String? // Weather at the time (sunny, rainy, etc.)
+    var weatherTemperature: Double? // Temperature in Fahrenheit
+    var companions: [String] = [] // Who the user was with
+    
     init(
         latitude: Double,
         longitude: Double,

@@ -864,23 +864,94 @@ class HEREGeocoder: ThirdPartyGeocoder {
 // MARK: - Mapbox Implementation
 class MapboxGeocoder: ThirdPartyGeocoder {
     let service = GeocodingService.mapbox
-    private let baseURL = "https://api.mapbox.com/geocoding/v5/mapbox.places"
+    private let geocodingURL = "https://api.mapbox.com/geocoding/v5/mapbox.places"
+    private let searchURL = "https://api.mapbox.com/search/searchbox/v1"
     
     func searchNearby(coordinate: CLLocationCoordinate2D, radius: Double) async throws -> [UnifiedPlace] {
         guard let apiKey = APIKeysManager.shared.mapboxAPIKey else {
             throw GeocodingError.missingAPIKey(service: service)
         }
         
-        // Note: Mapbox Geocoding API doesn't support POI search
-        // It only provides reverse geocoding (address lookup)
-        // For POI search, you would need Mapbox Search API (different product)
-        // Returning empty array instead of throwing to allow other services to work
-        print("Mapbox: No places found (but no error)")
-        return []
+        // Mapbox doesn't have a direct "find all POIs nearby" endpoint
+        // We'll use the Geocoding API with POI type to find nearby places
+        // This is a workaround since Search API requires specific queries
+        let url = URL(string: "\(geocodingURL)/\(coordinate.longitude),\(coordinate.latitude).json")!
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "access_token", value: apiKey),
+            URLQueryItem(name: "types", value: "poi"),
+            URLQueryItem(name: "limit", value: "10")
+        ]
         
-        // If you have Mapbox Search API access, use this endpoint instead:
-        // https://api.mapbox.com/search/searchbox/v1/category/{category}
-        // with proximity parameter for nearby search
+        do {
+            let (data, response) = try await URLSession.shared.data(from: components.url!)
+            
+            if let httpResponse = response as? HTTPURLResponse {
+                if httpResponse.statusCode != 200 {
+                    print("Mapbox geocoding response: \(httpResponse.statusCode)")
+                    // Note: Mapbox Geocoding API doesn't really support POI discovery
+                    // It's designed for address lookup, not finding nearby places
+                    print("Mapbox: Geocoding API doesn't support POI discovery. Search API subscription required.")
+                    return []
+                }
+            }
+            
+            // Parse geocoding response - this will mostly return addresses, not POIs
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let features = json["features"] as? [[String: Any]] {
+                
+                var places: [UnifiedPlace] = []
+                let currentLocation = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+                
+                for feature in features {
+                    if let placeName = feature["place_name"] as? String,
+                       let text = feature["text"] as? String,
+                       let center = feature["center"] as? [Double],
+                       center.count >= 2,
+                       let placeTypes = feature["place_type"] as? [String],
+                       placeTypes.contains("poi") {
+                        
+                        let placeLocation = CLLocation(latitude: center[1], longitude: center[0])
+                        let distance = currentLocation.distance(from: placeLocation)
+                        
+                        // Only include if within radius
+                        if distance <= radius {
+                            let properties = feature["properties"] as? [String: Any] ?? [:]
+                            
+                            let place = UnifiedPlace(
+                                name: text,
+                                address: placeName,
+                                category: properties["category"] as? String,
+                                coordinate: CLLocationCoordinate2D(latitude: center[1], longitude: center[0]),
+                                distance: distance,
+                                confidence: calculateConfidence(distance: distance),
+                                source: service,
+                                placeId: feature["id"] as? String,
+                                types: placeTypes,
+                                rating: nil,
+                                priceLevel: nil,
+                                phoneNumber: nil,
+                                website: nil,
+                                photos: nil
+                            )
+                            places.append(place)
+                        }
+                    }
+                }
+                
+                if !places.isEmpty {
+                    print("Mapbox: Found \(places.count) POIs via Geocoding API")
+                    return places.sorted { $0.distance < $1.distance }
+                }
+            }
+        } catch {
+            print("Mapbox error: \(error)")
+        }
+        
+        // Mapbox Geocoding API doesn't really support POI discovery
+        // For proper POI search, you need Mapbox Search API which is a paid add-on
+        print("Mapbox: No POIs found. Note: Mapbox Search API subscription required for POI discovery.")
+        return []
     }
     
     func reverseGeocode(coordinate: CLLocationCoordinate2D) async throws -> UnifiedPlace? {
@@ -888,7 +959,7 @@ class MapboxGeocoder: ThirdPartyGeocoder {
             throw GeocodingError.missingAPIKey(service: service)
         }
         
-        let url = URL(string: "\(baseURL)/\(coordinate.longitude),\(coordinate.latitude).json")!
+        let url = URL(string: "\(geocodingURL)/\(coordinate.longitude),\(coordinate.latitude).json")!
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "access_token", value: apiKey),

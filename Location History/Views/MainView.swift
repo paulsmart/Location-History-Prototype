@@ -10,7 +10,7 @@ import MapKit
 import SwiftData
 
 struct MainView: View {
-    @State private var viewMode: ViewMode = .split
+    @State private var viewMode: ViewMode = .map
     @State private var showingSettings = false
     @Environment(\.modelContext) private var modelContext
     @StateObject private var trackingService = LocationTrackingService()
@@ -24,17 +24,17 @@ struct MainView: View {
     }
     
     enum ViewMode: String, CaseIterable {
-        case timeline = "Timeline"
         case map = "Map"
-        case split = "Split"
-        case analytics = "Analytics"
+        case timeline = "Timeline"
+        case journal = "Journal"
+        case settings = "Settings"
         
         var icon: String {
             switch self {
-            case .timeline: return "clock"
             case .map: return "map"
-            case .split: return "square.split.2x1"
-            case .analytics: return "chart.xyaxis.line"
+            case .timeline: return "clock"
+            case .journal: return "book"
+            case .settings: return "gearshape"
             }
         }
     }
@@ -42,35 +42,26 @@ struct MainView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Status bar
-                TrackingStatusBar(trackingService: trackingService)
+                // Status bar - only show for technical views
+                if viewMode == .map || viewMode == .timeline {
+                    TrackingStatusBar(trackingService: trackingService)
+                }
                 
                 // Main content
                 Group {
                     switch viewMode {
-                    case .timeline:
-                        TimelineView(visits: visits, trackingService: trackingService)
                     case .map:
                         LocationMapView(visits: visits, trackingService: trackingService)
-                    case .split:
-                        GeometryReader { geometry in
-                            VStack(spacing: 0) {
-                                // Map takes up 60% of the height
-                                LocationMapView(visits: visits, trackingService: trackingService)
-                                    .frame(height: geometry.size.height * 0.6)
-                                
-                                Divider()
-                                
-                                // Current location info card takes up 40%
-                                CurrentLocationCard(
-                                    trackingService: trackingService,
-                                    visits: visits
-                                )
-                                .frame(height: geometry.size.height * 0.4)
-                            }
-                        }
-                    case .analytics:
-                        AnalyticsDashboardView(trackingService: trackingService, visits: visits)
+                    case .timeline:
+                        TimelineView(visits: visits, trackingService: trackingService)
+                    case .journal:
+                        JournalView(trackingService: trackingService)
+                    case .settings:
+                        SettingsView(
+                            configuration: trackingService.configuration,
+                            trackingService: trackingService,
+                            visits: visits
+                        )
                     }
                 }
                 

@@ -12,6 +12,7 @@ import SwiftData
 import UIKit
 
 @Observable
+@MainActor
 class LocationTrackingService: NSObject, ObservableObject {
     // Published properties for UI updates
     var isTracking = false
@@ -48,10 +49,10 @@ class LocationTrackingService: NSObject, ObservableObject {
     private let deduplicator: LocationDeduplicator
     
     // Activity Recognition
-    private let activityManager = ActivityRecognitionManager()
+    private let activityManager: ActivityRecognitionManager
     
     // Custom Location Names
-    private let locationNameManager = LocationNameManager()
+    private let locationNameManager: LocationNameManager
     
     // Analytics
     private var sessionStartTime: Date?
@@ -73,6 +74,8 @@ class LocationTrackingService: NSObject, ObservableObject {
         self.placeResolver = compositeResolver
         self.batchGeocoder = BatchGeocoder(placeResolver: compositeResolver)
         self.deduplicator = LocationDeduplicator(configuration: configuration)
+        self.activityManager = ActivityRecognitionManager()
+        self.locationNameManager = LocationNameManager()
         
         super.init()
         setupLocationManager()
@@ -241,7 +244,9 @@ class LocationTrackingService: NSObject, ObservableObject {
         
         // Start update frequency monitoring
         updateFrequencyTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
-            self.calculateUpdateFrequency()
+            Task { @MainActor in
+                self.calculateUpdateFrequency()
+            }
         }
     }
     
@@ -459,64 +464,66 @@ class LocationTrackingService: NSObject, ObservableObject {
 
 // MARK: - CLLocationManagerDelegate
 extension LocationTrackingService: CLLocationManagerDelegate {
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        authorizationStatus = manager.authorizationStatus
-        
-        switch authorizationStatus {
-        case .authorizedAlways, .authorizedWhenInUse:
-            // Automatically start tracking when permission is granted
-            if !isTracking {
-                startTracking()
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in
+            authorizationStatus = manager.authorizationStatus
+            
+            switch authorizationStatus {
+            case .authorizedAlways, .authorizedWhenInUse:
+                // Automatically start tracking when permission is granted
+                if !isTracking {
+                    startTracking()
+                }
+            case .denied, .restricted:
+                print("Location access denied. Please enable in Settings.")
+            case .notDetermined:
+                // Will request permission
+                break
+            @unknown default:
+                break
             }
-        case .denied, .restricted:
-            print("Location access denied. Please enable in Settings.")
-        case .notDetermined:
-            // Will request permission
-            break
-        @unknown default:
-            break
         }
     }
     
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         
-        // Apply deduplication
-        guard deduplicator.shouldRecordLocation(location) else {
-            if configuration.debugLoggingEnabled {
-                print("Location update skipped (too close/recent): \(location.coordinate.latitude), \(location.coordinate.longitude)")
+        Task { @MainActor in
+            // Apply deduplication
+            guard deduplicator.shouldRecordLocation(location) else {
+                if configuration.debugLoggingEnabled {
+                    print("Location update skipped (too close/recent): \(location.coordinate.latitude), \(location.coordinate.longitude)")
+                }
+                AnalyticsManager.shared.track(.locationUpdateSkipped(reason: "deduplication"))
+                return
             }
-            AnalyticsManager.shared.track(.locationUpdateSkipped(reason: "deduplication"))
-            return
-        }
-        
-        currentLocation = location
-        currentAccuracy = location.horizontalAccuracy
-        lastUpdateTime = Date()
-        totalUpdatesReceived += 1
-        
-        // Keep recent locations for analysis
-        recentLocations.append(location)
-        if recentLocations.count > 100 {
-            recentLocations.removeFirst(recentLocations.count - 100)
-        }
-        
-        // Detect visits in adaptive mode
-        if configuration.trackingMode == .adaptive {
-            Task {
+            
+            currentLocation = location
+            currentAccuracy = location.horizontalAccuracy
+            lastUpdateTime = Date()
+            totalUpdatesReceived += 1
+            
+            // Keep recent locations for analysis
+            recentLocations.append(location)
+            if recentLocations.count > 100 {
+                recentLocations.removeFirst(recentLocations.count - 100)
+            }
+            
+            // Detect visits in adaptive mode
+            if configuration.trackingMode == .adaptive {
                 await detectVisit(from: Array(recentLocations.suffix(10)))
             }
-        }
-        
-        // Log for debugging
-        if configuration.debugLoggingEnabled {
-            print("Location update: \(location.coordinate.latitude), \(location.coordinate.longitude) ±\(location.horizontalAccuracy)m")
+            
+            // Log for debugging
+            if configuration.debugLoggingEnabled {
+                print("Location update: \(location.coordinate.latitude), \(location.coordinate.longitude) ±\(location.horizontalAccuracy)m")
+            }
         }
     }
     
-    func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
+    nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
         // Handle visit detection from CLVisit
-        Task {
+        Task { @MainActor in
             let coordinate = visit.coordinate
             let visit = LocationVisit(
                 latitude: coordinate.latitude,
@@ -538,7 +545,7 @@ extension LocationTrackingService: CLLocationManagerDelegate {
         }
     }
     
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         print("Location manager error: \(error)")
     }
 }
