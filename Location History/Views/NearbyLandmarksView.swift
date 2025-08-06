@@ -119,8 +119,10 @@ struct NearbyLandmarksView: View {
         let availableServices = getAvailableServices()
         let cacheKey = "\(coordinate.latitude),\(coordinate.longitude)-\(availableServices)" as NSString
         
-        // Check cache first
-        if let cached = Self.nearbyPlacesCache.object(forKey: cacheKey),
+        // Check cache first (temporarily disabled for debugging HERE issue)
+        let useCache = false // Set to true to re-enable caching
+        if useCache,
+           let cached = Self.nearbyPlacesCache.object(forKey: cacheKey),
            !cached.isExpired {
             unifiedPlaces = cached.unified
             groupedPlaces = cached.grouped
@@ -154,6 +156,22 @@ struct NearbyLandmarksView: View {
         if !grouped.isEmpty {
             groupedPlaces = grouped
             print("NearbyLandmarksView: Set \(grouped.count) grouped places")
+            
+            // Debug: Check which services are in the grouped places
+            var servicesFound: Set<GeocodingService> = []
+            for group in grouped {
+                servicesFound.formUnion(group.sourcesFound)
+            }
+            print("NearbyLandmarksView: Services in grouped places: \(servicesFound)")
+            
+            // Check specifically for HERE
+            let groupsWithHERE = grouped.filter { $0.sourcesFound.contains(.here) }
+            print("NearbyLandmarksView: Groups with HERE: \(groupsWithHERE.count)")
+            if !groupsWithHERE.isEmpty {
+                for group in groupsWithHERE.prefix(3) {
+                    print("  - '\(group.primaryName)' has sources: \(group.sourcesFound)")
+                }
+            }
         } else {
             print("NearbyLandmarksView: No grouped places returned")
             // Create grouped places from unified places for testing

@@ -753,11 +753,12 @@ class HEREGeocoder: ThirdPartyGeocoder {
             throw GeocodingError.missingAPIKey(service: service)
         }
         
-        let url = URL(string: "\(baseURL)/discover")!
+        // Use browse endpoint which doesn't require a search query
+        let url = URL(string: "\(baseURL)/browse")!
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "at", value: "\(coordinate.latitude),\(coordinate.longitude)"),
-            URLQueryItem(name: "q", value: "restaurant,cafe,shop,store"), // Search for common place types
+            URLQueryItem(name: "circle", value: "\(coordinate.latitude),\(coordinate.longitude);r=\(Int(radius))"),
             URLQueryItem(name: "limit", value: "20"),
             URLQueryItem(name: "apiKey", value: apiKey)
         ]
@@ -778,7 +779,7 @@ class HEREGeocoder: ThirdPartyGeocoder {
             let decodedResponse = try JSONDecoder().decode(HEREDiscoverResponse.self, from: data)
             let currentLocation = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
             
-            return decodedResponse.items.map { item in
+            let places = decodedResponse.items.map { item in
                 let itemCoordinate = CLLocationCoordinate2D(
                     latitude: item.position.lat,
                     longitude: item.position.lng
@@ -786,7 +787,7 @@ class HEREGeocoder: ThirdPartyGeocoder {
                 let itemLocation = CLLocation(latitude: item.position.lat, longitude: item.position.lng)
                 let distance = currentLocation.distance(from: itemLocation)
                 
-                return UnifiedPlace(
+                let place = UnifiedPlace(
                     name: item.title,
                     address: item.address?.label,
                     category: item.categories?.first?.name,
@@ -802,7 +803,13 @@ class HEREGeocoder: ThirdPartyGeocoder {
                     website: item.contacts?.first?.www?.first?.value,
                     photos: nil
                 )
+                
+                print("HERE place created: \(place.name) at \(place.coordinate.latitude),\(place.coordinate.longitude) - distance: \(place.distance)m")
+                return place
             }
+            
+            print("HERE: Successfully fetched \(places.count) places")
+            return places
         } catch {
             print("HERE decoding error: \(error)")
             print("Response data: \(String(data: data, encoding: .utf8) ?? "Unable to decode")")
@@ -864,45 +871,16 @@ class MapboxGeocoder: ThirdPartyGeocoder {
             throw GeocodingError.missingAPIKey(service: service)
         }
         
-        // Search for POIs near the coordinate
-        let url = URL(string: "\(baseURL)/\(coordinate.longitude),\(coordinate.latitude).json")!
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "access_token", value: apiKey),
-            URLQueryItem(name: "types", value: "poi"),
-            URLQueryItem(name: "limit", value: "10"),
-            URLQueryItem(name: "proximity", value: "\(coordinate.longitude),\(coordinate.latitude)")
-        ]
+        // Note: Mapbox Geocoding API doesn't support POI search
+        // It only provides reverse geocoding (address lookup)
+        // For POI search, you would need Mapbox Search API (different product)
+        // Returning empty array instead of throwing to allow other services to work
+        print("Mapbox: No places found (but no error)")
+        return []
         
-        let (data, _) = try await URLSession.shared.data(from: components.url!)
-        let response = try JSONDecoder().decode(MapboxGeocodeResponse.self, from: data)
-        
-        let currentLocation = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
-        
-        return response.features.compactMap { feature in
-            // Extract coordinates from feature geometry if available
-            guard let center = feature.center else { return nil }
-            let featureCoordinate = CLLocationCoordinate2D(latitude: center[1], longitude: center[0])
-            let featureLocation = CLLocation(latitude: center[1], longitude: center[0])
-            let distance = currentLocation.distance(from: featureLocation)
-            
-            return UnifiedPlace(
-                name: feature.text,
-                address: feature.placeName,
-                category: feature.properties?.category,
-                coordinate: featureCoordinate,
-                distance: distance,
-                confidence: self.calculateConfidence(distance: distance),
-                source: service,
-                placeId: feature.id,
-                types: feature.placeType,
-                rating: nil,
-                priceLevel: nil,
-                phoneNumber: nil,
-                website: nil,
-                photos: nil
-            )
-        }
+        // If you have Mapbox Search API access, use this endpoint instead:
+        // https://api.mapbox.com/search/searchbox/v1/category/{category}
+        // with proximity parameter for nearby search
     }
     
     func reverseGeocode(coordinate: CLLocationCoordinate2D) async throws -> UnifiedPlace? {
@@ -1058,12 +1036,27 @@ class MultiServiceGeocoder {
         
         let grouped = groupPlacesByLocation(places: allPlaces)
         print("MultiServiceGeocoder: Found \(allPlaces.count) total places, grouped into \(grouped.count) locations")
+        
+        // Debug: Check which services are represented in grouped results
+        var sourcesInGroups: Set<GeocodingService> = []
+        for group in grouped {
+            sourcesInGroups.formUnion(group.sourcesFound)
+        }
+        print("Services represented in grouped results: \(sourcesInGroups)")
+        
         return grouped
     }
     
     private func groupPlacesByLocation(places: [UnifiedPlace]) -> [GroupedPlace] {
         var groups: [GroupedPlace] = []
         let groupingRadius: Double = 25 // meters - group places within this radius
+        
+        // Debug: Count places by source
+        var placesBySource: [GeocodingService: Int] = [:]
+        for place in places {
+            placesBySource[place.source, default: 0] += 1
+        }
+        print("Places by source before grouping: \(placesBySource)")
         
         for place in places {
             var foundGroup = false
@@ -1088,6 +1081,12 @@ class MultiServiceGeocoder {
                     // Update existing group
                     var updatedSourcesFound = group.sourcesFound
                     updatedSourcesFound.insert(place.source)
+                    
+                    // Debug HERE specifically
+                    if place.source == .here {
+                        print("HERE: Adding to existing group '\(group.primaryName)' - distance: \(distance)m")
+                        print("HERE: Updated sources for '\(group.primaryName)': \(updatedSourcesFound)")
+                    }
                     
                     var updatedPlacesBySource = group.placesBySource
                     updatedPlacesBySource[place.source] = place
@@ -1116,6 +1115,12 @@ class MultiServiceGeocoder {
             
             if !foundGroup {
                 // Create new group
+                
+                // Debug HERE specifically
+                if place.source == .here {
+                    print("HERE: Creating new group for '\(place.name)' at distance \(place.distance)m")
+                }
+                
                 let newGroup = GroupedPlace(
                     primaryName: place.name,
                     address: place.address,
@@ -1261,8 +1266,13 @@ struct FoursquareV3Location: Codable {
 }
 
 struct FoursquareV3Category: Codable {
-    let id: Int
+    let fsqCategoryId: String  // Changed from id: Int to fsqCategoryId: String
     let name: String
+    
+    enum CodingKeys: String, CodingKey {
+        case fsqCategoryId = "fsq_category_id"
+        case name
+    }
 }
 
 // MARK: - Legacy Response Models (kept for compatibility)
