@@ -18,7 +18,6 @@ struct NearbyLandmarksView: View {
     @State private var error: String?
     @State private var showingServiceFilter = false
     @State private var selectedServices: Set<GeocodingService> = Set(GeocodingService.allCases)
-    private let multiServiceGeocoder = MultiServiceGeocoder()
     
     // Cache for nearby places
     private static var nearbyPlacesCache = NSCache<NSString, CachedPlaces>()
@@ -116,8 +115,11 @@ struct NearbyLandmarksView: View {
     }
     
     private func loadNearbyLandmarks() async {
+        // Include available services in cache key to invalidate when API keys change
+        let availableServices = getAvailableServices()
+        let cacheKey = "\(coordinate.latitude),\(coordinate.longitude)-\(availableServices)" as NSString
+        
         // Check cache first
-        let cacheKey = "\(coordinate.latitude),\(coordinate.longitude)" as NSString
         if let cached = Self.nearbyPlacesCache.object(forKey: cacheKey),
            !cached.isExpired {
             unifiedPlaces = cached.unified
@@ -129,6 +131,9 @@ struct NearbyLandmarksView: View {
         
         isLoading = true
         error = nil
+        
+        // Create a fresh MultiServiceGeocoder to pick up current API keys
+        let multiServiceGeocoder = MultiServiceGeocoder()
         
         // First, try to load from multiple services
         let multiServicePlaces = await multiServiceGeocoder.searchNearbyAll(
@@ -273,6 +278,25 @@ struct NearbyLandmarksView: View {
         default:
             return .low
         }
+    }
+    
+    private func getAvailableServices() -> String {
+        var services: [String] = ["apple", "osm"] // Always available
+        
+        if APIKeysManager.shared.googleAPIKey != nil {
+            services.append("google")
+        }
+        if APIKeysManager.shared.foursquareAPIKey != nil {
+            services.append("foursquare")
+        }
+        if APIKeysManager.shared.hereAPIKey != nil {
+            services.append("here")
+        }
+        if APIKeysManager.shared.mapboxAPIKey != nil {
+            services.append("mapbox")
+        }
+        
+        return services.sorted().joined(separator: "-")
     }
     
     private func formatCategory(_ category: String) -> String {

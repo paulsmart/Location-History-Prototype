@@ -136,27 +136,54 @@ struct APIKeysSettingsView: View {
     }
     
     private func saveAPIKeys() {
-        print("Saving API keys...")
+        print("=== Saving API Keys ===")
+        
+        // Save or clear Google key
         if !googleAPIKey.isEmpty {
-            print("Saving Google key: \(String(googleAPIKey.prefix(10)))...")
+            print("Saving Google key: \(String(googleAPIKey.prefix(10)))... (length: \(googleAPIKey.count))")
             APIKeysManager.shared.setAPIKey(googleAPIKey, for: .google)
-        }
-        if !foursquareAPIKey.isEmpty {
-            print("Saving Foursquare key: \(String(foursquareAPIKey.prefix(10)))...")
-            APIKeysManager.shared.setAPIKey(foursquareAPIKey, for: .foursquare)
-        }
-        if !hereAPIKey.isEmpty {
-            print("Saving HERE key: \(String(hereAPIKey.prefix(10)))...")
-            APIKeysManager.shared.setAPIKey(hereAPIKey, for: .here)
-        }
-        if !mapboxAPIKey.isEmpty {
-            print("Saving Mapbox key: \(String(mapboxAPIKey.prefix(10)))...")
-            APIKeysManager.shared.setAPIKey(mapboxAPIKey, for: .mapbox)
+        } else {
+            print("Clearing Google key")
+            UserDefaults.standard.removeObject(forKey: "googlePlacesAPIKey")
         }
         
-        // Verify saved
-        print("Verify saved - Google: \(APIKeysManager.shared.googleAPIKey != nil)")
-        print("Verify saved - Foursquare: \(APIKeysManager.shared.foursquareAPIKey != nil)")
+        // Save or clear Foursquare key
+        if !foursquareAPIKey.isEmpty {
+            print("Saving Foursquare key: \(String(foursquareAPIKey.prefix(10)))... (length: \(foursquareAPIKey.count))")
+            APIKeysManager.shared.setAPIKey(foursquareAPIKey, for: .foursquare)
+        } else {
+            print("Clearing Foursquare key")
+            UserDefaults.standard.removeObject(forKey: "foursquareAPIKey")
+        }
+        
+        // Save or clear HERE key
+        if !hereAPIKey.isEmpty {
+            print("Saving HERE key: \(String(hereAPIKey.prefix(10)))... (length: \(hereAPIKey.count))")
+            APIKeysManager.shared.setAPIKey(hereAPIKey, for: .here)
+        } else {
+            print("Clearing HERE key")
+            UserDefaults.standard.removeObject(forKey: "hereAPIKey")
+        }
+        
+        // Save or clear Mapbox key
+        if !mapboxAPIKey.isEmpty {
+            print("Saving Mapbox key: \(String(mapboxAPIKey.prefix(10)))... (length: \(mapboxAPIKey.count))")
+            APIKeysManager.shared.setAPIKey(mapboxAPIKey, for: .mapbox)
+        } else {
+            print("Clearing Mapbox key")
+            UserDefaults.standard.removeObject(forKey: "mapboxAPIKey")
+        }
+        
+        // Force sync
+        UserDefaults.standard.synchronize()
+        
+        // Verify what's actually saved
+        print("\n=== Verification after save ===")
+        print("Google key saved: \(APIKeysManager.shared.googleAPIKey != nil) - Value: \(APIKeysManager.shared.googleAPIKey?.prefix(10) ?? "nil")")
+        print("Foursquare key saved: \(APIKeysManager.shared.foursquareAPIKey != nil) - Value: \(APIKeysManager.shared.foursquareAPIKey?.prefix(10) ?? "nil")")
+        print("HERE key saved: \(APIKeysManager.shared.hereAPIKey != nil) - Value: \(APIKeysManager.shared.hereAPIKey?.prefix(10) ?? "nil")")
+        print("Mapbox key saved: \(APIKeysManager.shared.mapboxAPIKey != nil) - Value: \(APIKeysManager.shared.mapboxAPIKey?.prefix(10) ?? "nil")")
+        print("=======================")
     }
     
     private func validateAPIKeys() {

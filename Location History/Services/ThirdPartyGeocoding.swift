@@ -54,7 +54,7 @@ struct UnifiedPlace: Identifiable {
     let placeId: String? // Service-specific ID
     let types: [String]? // Service-specific types/categories
     let rating: Double? // If available
-    let priceLevel: Int? // If available
+    let priceLevel: String? // Google now returns string values like "PRICE_LEVEL_MODERATE"
     let phoneNumber: String? // If available
     let website: String? // If available
     let photos: [String]? // URLs if available
@@ -82,36 +82,69 @@ class APIKeysManager {
     // For production, use environment variables or keychain
     var googleAPIKey: String? {
         // Load from UserDefaults or Keychain
-        UserDefaults.standard.string(forKey: "googlePlacesAPIKey")
+        let key = UserDefaults.standard.string(forKey: "googlePlacesAPIKey")
+        if let key = key {
+            print("Google API key retrieved: \(String(key.prefix(10)))...")
+        } else {
+            print("No Google API key found in UserDefaults")
+        }
+        return key
     }
     
     var foursquareAPIKey: String? {
-        UserDefaults.standard.string(forKey: "foursquareAPIKey")
+        let key = UserDefaults.standard.string(forKey: "foursquareAPIKey")
+        if let key = key {
+            print("Foursquare API key retrieved: \(String(key.prefix(10)))...")
+        } else {
+            print("No Foursquare API key found in UserDefaults")
+        }
+        return key
     }
     
     var hereAPIKey: String? {
-        UserDefaults.standard.string(forKey: "hereAPIKey")
+        let key = UserDefaults.standard.string(forKey: "hereAPIKey")
+        if let key = key {
+            print("HERE API key retrieved: \(String(key.prefix(10)))...")
+        } else {
+            print("No HERE API key found in UserDefaults")
+        }
+        return key
     }
     
     var mapboxAPIKey: String? {
-        UserDefaults.standard.string(forKey: "mapboxAPIKey")
+        let key = UserDefaults.standard.string(forKey: "mapboxAPIKey")
+        if let key = key {
+            print("Mapbox API key retrieved: \(String(key.prefix(10)))...")
+        } else {
+            print("No Mapbox API key found in UserDefaults")
+        }
+        return key
     }
     
     func setAPIKey(_ key: String, for service: GeocodingService) {
         let userDefaults = UserDefaults.standard
+        // Trim whitespace and newlines from the key
+        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        
         switch service {
         case .google:
-            userDefaults.set(key, forKey: "googlePlacesAPIKey")
+            userDefaults.set(trimmedKey, forKey: "googlePlacesAPIKey")
+            print("Set Google API key: \(String(trimmedKey.prefix(10)))... (length: \(trimmedKey.count))")
         case .foursquare:
-            userDefaults.set(key, forKey: "foursquareAPIKey")
+            userDefaults.set(trimmedKey, forKey: "foursquareAPIKey")
+            print("Set Foursquare API key: \(String(trimmedKey.prefix(10)))... (length: \(trimmedKey.count))")
         case .here:
-            userDefaults.set(key, forKey: "hereAPIKey")
+            userDefaults.set(trimmedKey, forKey: "hereAPIKey")
+            print("Set HERE API key: \(String(trimmedKey.prefix(10)))... (length: \(trimmedKey.count))")
         case .mapbox:
-            userDefaults.set(key, forKey: "mapboxAPIKey")
+            userDefaults.set(trimmedKey, forKey: "mapboxAPIKey")
+            print("Set Mapbox API key: \(String(trimmedKey.prefix(10)))... (length: \(trimmedKey.count))")
         case .apple, .openStreetMap:
             // These don't need API keys
             break
         }
+        // Force immediate synchronization
+        userDefaults.synchronize()
     }
 }
 
@@ -139,9 +172,11 @@ class GooglePlacesGeocoder: ThirdPartyGeocoder {
     
     func searchNearby(coordinate: CLLocationCoordinate2D, radius: Double) async throws -> [UnifiedPlace] {
         guard let apiKey = APIKeysManager.shared.googleAPIKey else {
+            print("Google: No API key available")
             throw GeocodingError.missingAPIKey(service: service)
         }
         
+        print("Google: Starting nearby search with key: \(String(apiKey.prefix(10)))...")
         let url = URL(string: "\(baseURL)/places:searchNearby")!
         
         // Prepare the request body for the new API
@@ -164,7 +199,7 @@ class GooglePlacesGeocoder: ThirdPartyGeocoder {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "X-Goog-Api-Key")
         // Field masking is required - specify only the fields you need
-        request.setValue("places.id,places.displayName,places.formattedAddress,places.location,places.types,places.rating,places.priceLevel,places.phoneNumber,places.websiteUri,places.photos", forHTTPHeaderField: "X-Goog-FieldMask")
+        request.setValue("places.id,places.displayName,places.formattedAddress,places.location,places.types,places.rating,places.priceLevel,places.nationalPhoneNumber,places.websiteUri,places.photos", forHTTPHeaderField: "X-Goog-FieldMask")
         
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
@@ -209,7 +244,7 @@ class GooglePlacesGeocoder: ThirdPartyGeocoder {
                 placeId: place.id,
                 types: place.types,
                 rating: place.rating,
-                priceLevel: place.priceLevel,
+                priceLevel: parsePriceLevel(place.priceLevel),
                 phoneNumber: place.nationalPhoneNumber,
                 website: place.websiteUri,
                 photos: place.photos?.map { photo in
@@ -232,6 +267,20 @@ class GooglePlacesGeocoder: ThirdPartyGeocoder {
         case 0..<50: return .high
         case 50..<200: return .medium
         default: return .low
+        }
+    }
+    
+    private func parsePriceLevel(_ priceLevel: String?) -> String? {
+        // Convert Google's new price level format to a simple string representation
+        guard let priceLevel = priceLevel else { return nil }
+        
+        switch priceLevel {
+        case "PRICE_LEVEL_FREE": return "Free"
+        case "PRICE_LEVEL_INEXPENSIVE": return "$"
+        case "PRICE_LEVEL_MODERATE": return "$$"
+        case "PRICE_LEVEL_EXPENSIVE": return "$$$"
+        case "PRICE_LEVEL_VERY_EXPENSIVE": return "$$$$"
+        default: return priceLevel // Return as-is if unknown format
         }
     }
 }
@@ -443,10 +492,25 @@ class FoursquareGeocoder: ThirdPartyGeocoder {
             print("Foursquare found \(decodedResponse.results.count) places")
             
             // Map places from the nearby response
-            return decodedResponse.results.map { place in
+            return decodedResponse.results.compactMap { place in
+                // Handle both geocodes format and direct lat/lon
+                let latitude: Double
+                let longitude: Double
+                
+                if let geocodes = place.geocodes {
+                    latitude = geocodes.main.latitude
+                    longitude = geocodes.main.longitude
+                } else if let lat = place.latitude, let lon = place.longitude {
+                    latitude = lat
+                    longitude = lon
+                } else {
+                    // Skip if no location data
+                    return nil
+                }
+                
                 let placeLocation = CLLocation(
-                    latitude: place.geocodes.main.latitude,
-                    longitude: place.geocodes.main.longitude
+                    latitude: latitude,
+                    longitude: longitude
                 )
                 let distance = currentLocation.distance(from: placeLocation)
                 
@@ -455,8 +519,8 @@ class FoursquareGeocoder: ThirdPartyGeocoder {
                     address: place.location?.formattedAddress,
                     category: place.categories.first?.name,
                     coordinate: CLLocationCoordinate2D(
-                        latitude: place.geocodes.main.latitude,
-                        longitude: place.geocodes.main.longitude
+                        latitude: latitude,
+                        longitude: longitude
                     ),
                     distance: distance,
                     confidence: self.calculateConfidence(distance: distance),
@@ -464,7 +528,7 @@ class FoursquareGeocoder: ThirdPartyGeocoder {
                     placeId: place.fsqId,
                     types: place.categories.map { $0.name },
                     rating: place.rating,
-                    priceLevel: place.price,
+                    priceLevel: place.price.map { String(repeating: "$", count: min($0, 4)) },
                     phoneNumber: place.tel,
                     website: place.website,
                     photos: nil // Photos require separate API call in v3
@@ -734,8 +798,8 @@ class HEREGeocoder: ThirdPartyGeocoder {
                     types: item.categories?.map { $0.name },
                     rating: nil,
                     priceLevel: nil,
-                    phoneNumber: item.contacts?.phone?.first?.value,
-                    website: item.contacts?.www?.first?.value,
+                    phoneNumber: item.contacts?.first?.phone?.first?.value,
+                    website: item.contacts?.first?.www?.first?.value,
                     photos: nil
                 )
             }
@@ -917,7 +981,16 @@ class MultiServiceGeocoder {
         }
         
         self.services = availableServices
-        print("MultiServiceGeocoder initialized with \(availableServices.count) services: \(availableServices.map { $0.service.rawValue }.joined(separator: ", "))")
+        
+        // Debug logging to see which services are active
+        print("=== MultiServiceGeocoder Initialization ===")
+        print("Total services: \(availableServices.count)")
+        print("Active services: \(availableServices.map { $0.service.rawValue }.joined(separator: ", "))")
+        print("Google API key present: \(APIKeysManager.shared.googleAPIKey != nil)")
+        print("Foursquare API key present: \(APIKeysManager.shared.foursquareAPIKey != nil)")
+        print("HERE API key present: \(APIKeysManager.shared.hereAPIKey != nil)")
+        print("Mapbox API key present: \(APIKeysManager.shared.mapboxAPIKey != nil)")
+        print("===========================================")
     }
     
     func searchNearbyAll(coordinate: CLLocationCoordinate2D, radius: Double) async -> [UnifiedPlace] {
@@ -925,9 +998,18 @@ class MultiServiceGeocoder {
             for service in services {
                 group.addTask {
                     do {
-                        return try await service.searchNearby(coordinate: coordinate, radius: radius)
+                        let results = try await service.searchNearby(coordinate: coordinate, radius: radius)
+                        if !results.isEmpty {
+                            print("\(service.service.rawValue): Successfully fetched \(results.count) places")
+                        } else {
+                            print("\(service.service.rawValue): No places found (but no error)")
+                        }
+                        return results
                     } catch {
-                        print("Error fetching from \(service.service): \(error)")
+                        print("ERROR - \(service.service.rawValue) failed: \(error)")
+                        if let geoError = error as? GeocodingError {
+                            print("  Details: \(geoError)")
+                        }
                         return []
                     }
                 }
@@ -949,9 +1031,18 @@ class MultiServiceGeocoder {
             for service in services {
                 group.addTask {
                     do {
-                        return try await service.searchNearby(coordinate: coordinate, radius: radius)
+                        let results = try await service.searchNearby(coordinate: coordinate, radius: radius)
+                        if !results.isEmpty {
+                            print("\(service.service.rawValue): Successfully fetched \(results.count) places")
+                        } else {
+                            print("\(service.service.rawValue): No places found (but no error)")
+                        }
+                        return results
                     } catch {
-                        print("Error fetching from \(service.service): \(error)")
+                        print("ERROR - \(service.service.rawValue) failed: \(error)")
+                        if let geoError = error as? GeocodingError {
+                            print("  Details: \(geoError)")
+                        }
                         return []
                     }
                 }
@@ -1115,7 +1206,7 @@ struct GooglePlaceNew: Codable {
     let location: GoogleLocationNew
     let types: [String]?
     let rating: Double?
-    let priceLevel: Int?
+    let priceLevel: String? // Changed from Int? to String? - Google now returns "PRICE_LEVEL_MODERATE" etc
     let nationalPhoneNumber: String?
     let websiteUri: String?
     let photos: [GooglePhotoNew]?
@@ -1145,7 +1236,9 @@ struct FoursquareV3Response: Codable {
 struct FoursquareV3Place: Codable {
     let fsqId: String
     let name: String
-    let geocodes: FoursquareGeocodes
+    let geocodes: FoursquareGeocodes? // Now optional - API sometimes returns direct lat/lon
+    let latitude: Double? // Direct latitude when geocodes is missing
+    let longitude: Double? // Direct longitude when geocodes is missing
     let location: FoursquareV3Location?
     let categories: [FoursquareV3Category]
     let rating: Double?
@@ -1154,8 +1247,8 @@ struct FoursquareV3Place: Codable {
     let website: String?
     
     enum CodingKeys: String, CodingKey {
-        case fsqId = "fsq_id"
-        case name, geocodes, location, categories, rating, price, tel, website
+        case fsqId = "fsq_place_id"  // Changed from fsq_id to fsq_place_id
+        case name, geocodes, latitude, longitude, location, categories, rating, price, tel, website
     }
 }
 
@@ -1184,7 +1277,7 @@ struct GooglePlace: Codable {
     let placeId: String
     let types: [String]?
     let rating: Double?
-    let priceLevel: Int?
+    let priceLevel: String? // Changed from Int? to String? for consistency
     let photos: [GooglePhoto]?
     
     enum CodingKeys: String, CodingKey {
@@ -1276,7 +1369,7 @@ struct HEREItem: Codable {
     let position: HEREPosition
     let address: HEREAddress?
     let categories: [HERECategory]?
-    let contacts: HEREContacts?
+    let contacts: [HEREContacts]?  // Changed to array to match API response
 }
 
 struct HEREPosition: Codable {
