@@ -40,11 +40,12 @@ struct LocationInfoView: View {
                 )
             }
             
-            // Location Details Grid
-            LazyVGrid(columns: [
-                GridItem(.flexible()),
-                GridItem(.flexible())
-            ], spacing: 8) {
+            // Location Details Grid - Only render if not expanded
+            if !expandedSections.contains("details") {
+                LazyVGrid(columns: [
+                    GridItem(.flexible()),
+                    GridItem(.flexible())
+                ], spacing: 8) {
                 // Coordinates
                 LocationDetailCard(
                     title: "Coordinates",
@@ -96,6 +97,7 @@ struct LocationInfoView: View {
                         }
                     )
                 }
+            }
             }
             
             // Category and Tags

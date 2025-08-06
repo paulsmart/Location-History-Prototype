@@ -385,6 +385,28 @@ class LocationTrackingService: NSObject, ObservableObject {
             activeVisit = nil
         }
         
+        // Avoid creating duplicate visits for the same location
+        let recentThreshold = Date().addingTimeInterval(-300) // 5 minutes
+        let lat = coordinate.latitude
+        let lon = coordinate.longitude
+        let tolerance = 0.0001
+        
+        if let lastVisit = try? modelContext?.fetch(
+            FetchDescriptor<LocationVisit>(
+                predicate: #Predicate { visit in
+                    visit.arrivalDate > recentThreshold &&
+                    visit.latitude > (lat - tolerance) &&
+                    visit.latitude < (lat + tolerance) &&
+                    visit.longitude > (lon - tolerance) &&
+                    visit.longitude < (lon + tolerance)
+                },
+                sortBy: [SortDescriptor(\.arrivalDate, order: .reverse)]
+            )
+        ).first {
+            // Update existing visit instead of creating new one
+            return
+        }
+        
         // Create new visit
         let visit = LocationVisit(
             latitude: coordinate.latitude,

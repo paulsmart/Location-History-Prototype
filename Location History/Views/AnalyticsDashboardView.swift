@@ -15,6 +15,11 @@ struct AnalyticsDashboardView: View {
     @State private var selectedTimeRange: TimeRange = .week
     @State private var selectedMetric: MetricType = .accuracy
     
+    // Cached computations
+    @State private var cachedChartData: [(date: Date, value: Double)] = []
+    @State private var cachedTopPlaces: [(place: String, count: Int, duration: TimeInterval)] = []
+    @State private var cacheKey: String = ""
+    
     enum TimeRange: String, CaseIterable {
         case today = "Today"
         case week = "Week"
@@ -201,16 +206,35 @@ struct MainAnalyticsChart: View {
     let metric: AnalyticsDashboardView.MetricType
     let timeRange: AnalyticsDashboardView.TimeRange
     
+    @State private var cachedChartData: [(date: Date, value: Double)] = []
+    @State private var cacheKey: String = ""
+    
     var chartData: [(date: Date, value: Double)] {
-        switch metric {
-        case .accuracy:
-            return getAccuracyData()
-        case .visits:
-            return getVisitCountData()
-        case .duration:
-            return getDurationData()
-        case .battery:
-            return getBatteryData()
+        let newKey = "\(metric)-\(timeRange)-\(visits.count)"
+        if newKey != cacheKey {
+            cacheKey = newKey
+            updateChartDataCache()
+        }
+        return cachedChartData
+    }
+    
+    private func updateChartDataCache() {
+        Task.detached(priority: .userInitiated) {
+            let data: [(Date, Double)]
+            switch metric {
+            case .accuracy:
+                data = await getAccuracyData()
+            case .visits:
+                data = await getVisitCountData()
+            case .duration:
+                data = await getDurationData()
+            case .battery:
+                data = await getBatteryData()
+            }
+            
+            await MainActor.run {
+                self.cachedChartData = data
+            }
         }
     }
     
@@ -264,19 +288,21 @@ struct MainAnalyticsChart: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
     }
     
-    private func getAccuracyData() -> [(Date, Double)] {
+    private func getAccuracyData() async -> [(Date, Double)] {
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: visits) { visit in
             calendar.startOfDay(for: visit.arrivalDate)
         }
         
-        return grouped.map { date, dayVisits in
-            let avgAccuracy = dayVisits.map { $0.horizontalAccuracy }.reduce(0, +) / Double(dayVisits.count)
+        return grouped.map { date, dayVisits -> (Date, Double) in
+            let accuracies = dayVisits.map { $0.horizontalAccuracy }
+            let sum = accuracies.reduce(0, +)
+            let avgAccuracy = sum / Double(dayVisits.count)
             return (date, avgAccuracy)
         }.sorted { $0.0 < $1.0 }
     }
     
-    private func getVisitCountData() -> [(Date, Double)] {
+    private func getVisitCountData() async -> [(Date, Double)] {
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: visits) { visit in
             calendar.startOfDay(for: visit.arrivalDate)
@@ -287,7 +313,7 @@ struct MainAnalyticsChart: View {
         }.sorted { $0.0 < $1.0 }
     }
     
-    private func getDurationData() -> [(Date, Double)] {
+    private func getDurationData() async -> [(Date, Double)] {
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: visits) { visit in
             calendar.startOfDay(for: visit.arrivalDate)
@@ -299,7 +325,7 @@ struct MainAnalyticsChart: View {
         }.sorted { $0.0 < $1.0 }
     }
     
-    private func getBatteryData() -> [(Date, Double)] {
+    private func getBatteryData() async -> [(Date, Double)] {
         // Simulated battery data - in production would come from actual measurements
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: visits) { visit in

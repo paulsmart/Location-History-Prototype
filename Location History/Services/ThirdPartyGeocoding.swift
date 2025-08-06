@@ -7,6 +7,7 @@
 
 import Foundation
 import CoreLocation
+import MapKit
 
 // MARK: - Service Types
 enum GeocodingService: String, CaseIterable {
@@ -224,6 +225,159 @@ class GooglePlacesGeocoder: ThirdPartyGeocoder {
         // doesn't have a dedicated reverse geocoding endpoint
         let places = try await searchNearby(coordinate: coordinate, radius: 50)
         return places.first
+    }
+    
+    private func calculateConfidence(distance: Double) -> PlaceConfidence {
+        switch distance {
+        case 0..<50: return .high
+        case 50..<200: return .medium
+        default: return .low
+        }
+    }
+}
+
+// MARK: - Apple Maps Implementation
+class AppleMapsGeocoder: ThirdPartyGeocoder {
+    let service = GeocodingService.apple
+    
+    func searchNearby(coordinate: CLLocationCoordinate2D, radius: Double) async throws -> [UnifiedPlace] {
+        // Use MKLocalPointsOfInterestRequest for POI search
+        let request = MKLocalPointsOfInterestRequest(center: coordinate, radius: radius)
+        
+        do {
+            let search = MKLocalSearch(request: request)
+            let response = try await search.start()
+            
+            let currentLocation = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+            
+            return response.mapItems.compactMap { mapItem -> UnifiedPlace? in
+                guard let location = mapItem.placemark.location else { return nil }
+                
+                let distance = currentLocation.distance(from: location)
+                
+                // Extract category from pointOfInterestCategory
+                let category = mapItem.pointOfInterestCategory?.rawValue
+                    .replacingOccurrences(of: "MKPOICategory", with: "")
+                    .replacingOccurrences(of: "_", with: " ")
+                    .capitalized
+                
+                return UnifiedPlace(
+                    name: mapItem.name ?? "Unknown Place",
+                    address: formatAddress(from: mapItem.placemark),
+                    category: category,
+                    coordinate: location.coordinate,
+                    distance: distance,
+                    confidence: calculateConfidence(distance: distance),
+                    source: service,
+                    placeId: mapItem.placemark.region?.identifier,
+                    types: category.map { [$0] },
+                    rating: nil,
+                    priceLevel: nil,
+                    phoneNumber: mapItem.phoneNumber,
+                    website: mapItem.url?.absoluteString,
+                    photos: nil
+                )
+            }
+        } catch {
+            // Fallback to natural language search if POI search fails
+            return try await searchWithNaturalLanguage(coordinate: coordinate, radius: radius)
+        }
+    }
+    
+    private func searchWithNaturalLanguage(coordinate: CLLocationCoordinate2D, radius: Double) async throws -> [UnifiedPlace] {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = "businesses"
+        request.region = MKCoordinateRegion(
+            center: coordinate,
+            span: MKCoordinateSpan(
+                latitudeDelta: radius * 2 / 111000, // Convert meters to degrees (rough approximation)
+                longitudeDelta: radius * 2 / 111000
+            )
+        )
+        
+        let search = MKLocalSearch(request: request)
+        let response = try await search.start()
+        
+        let currentLocation = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        
+        return response.mapItems.compactMap { mapItem -> UnifiedPlace? in
+            guard let location = mapItem.placemark.location else { return nil }
+            
+            let distance = currentLocation.distance(from: location)
+            
+            let category = mapItem.pointOfInterestCategory?.rawValue
+                .replacingOccurrences(of: "MKPOICategory", with: "")
+                .replacingOccurrences(of: "_", with: " ")
+                .capitalized
+            
+            return UnifiedPlace(
+                name: mapItem.name ?? "Unknown Place",
+                address: formatAddress(from: mapItem.placemark),
+                category: category,
+                coordinate: location.coordinate,
+                distance: distance,
+                confidence: calculateConfidence(distance: distance),
+                source: service,
+                placeId: mapItem.placemark.region?.identifier,
+                types: category.map { [$0] },
+                rating: nil,
+                priceLevel: nil,
+                phoneNumber: mapItem.phoneNumber,
+                website: mapItem.url?.absoluteString,
+                photos: nil
+            )
+        }
+    }
+    
+    func reverseGeocode(coordinate: CLLocationCoordinate2D) async throws -> UnifiedPlace? {
+        let geocoder = CLGeocoder()
+        let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        
+        do {
+            let placemarks = try await geocoder.reverseGeocodeLocation(location)
+            guard let placemark = placemarks.first else { return nil }
+            
+            return UnifiedPlace(
+                name: placemark.name ?? formatAddress(from: placemark) ?? "Unknown Location",
+                address: formatAddress(from: placemark),
+                category: nil,
+                coordinate: coordinate,
+                distance: 0,
+                confidence: .high,
+                source: service,
+                placeId: nil,
+                types: nil,
+                rating: nil,
+                priceLevel: nil,
+                phoneNumber: nil,
+                website: nil,
+                photos: nil
+            )
+        } catch {
+            throw GeocodingError.invalidResponse
+        }
+    }
+    
+    private func formatAddress(from placemark: CLPlacemark) -> String? {
+        var components: [String] = []
+        
+        if let subThoroughfare = placemark.subThoroughfare {
+            components.append(subThoroughfare)
+        }
+        if let thoroughfare = placemark.thoroughfare {
+            components.append(thoroughfare)
+        }
+        if let locality = placemark.locality {
+            components.append(locality)
+        }
+        if let administrativeArea = placemark.administrativeArea {
+            components.append(administrativeArea)
+        }
+        if let postalCode = placemark.postalCode {
+            components.append(postalCode)
+        }
+        
+        return components.isEmpty ? nil : components.joined(separator: ", ")
     }
     
     private func calculateConfidence(distance: Double) -> PlaceConfidence {
@@ -738,6 +892,9 @@ class MultiServiceGeocoder {
     
     init() {
         var availableServices: [ThirdPartyGeocoder] = []
+        
+        // Always include Apple Maps (no API key needed)
+        availableServices.append(AppleMapsGeocoder())
         
         // Always include OSM (no API key needed)
         availableServices.append(OpenStreetMapGeocoder())

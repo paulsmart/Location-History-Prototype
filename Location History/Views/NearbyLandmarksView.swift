@@ -20,6 +20,27 @@ struct NearbyLandmarksView: View {
     @State private var selectedServices: Set<GeocodingService> = Set(GeocodingService.allCases)
     private let multiServiceGeocoder = MultiServiceGeocoder()
     
+    // Cache for nearby places
+    private static var nearbyPlacesCache = NSCache<NSString, CachedPlaces>()
+    
+    private class CachedPlaces {
+        let unified: [UnifiedPlace]
+        let grouped: [GroupedPlace]
+        let landmarks: [NearbyLandmark]
+        let timestamp: Date
+        
+        init(unified: [UnifiedPlace], grouped: [GroupedPlace], landmarks: [NearbyLandmark]) {
+            self.unified = unified
+            self.grouped = grouped
+            self.landmarks = landmarks
+            self.timestamp = Date()
+        }
+        
+        var isExpired: Bool {
+            Date().timeIntervalSince(timestamp) > 300 // 5 minutes
+        }
+    }
+    
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -95,6 +116,17 @@ struct NearbyLandmarksView: View {
     }
     
     private func loadNearbyLandmarks() async {
+        // Check cache first
+        let cacheKey = "\(coordinate.latitude),\(coordinate.longitude)" as NSString
+        if let cached = Self.nearbyPlacesCache.object(forKey: cacheKey),
+           !cached.isExpired {
+            unifiedPlaces = cached.unified
+            groupedPlaces = cached.grouped
+            landmarks = cached.landmarks
+            isLoading = false
+            return
+        }
+        
         isLoading = true
         error = nil
         
@@ -185,6 +217,14 @@ struct NearbyLandmarksView: View {
             // Fallback to address search if POI search fails
             await searchNearbyAddresses()
         }
+        
+        // Cache the results
+        let cached = CachedPlaces(
+            unified: unifiedPlaces,
+            grouped: groupedPlaces,
+            landmarks: landmarks
+        )
+        Self.nearbyPlacesCache.setObject(cached, forKey: cacheKey)
     }
     
     private func searchNearbyAddresses() async {

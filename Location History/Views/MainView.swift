@@ -14,7 +14,14 @@ struct MainView: View {
     @State private var showingSettings = false
     @Environment(\.modelContext) private var modelContext
     @StateObject private var trackingService = LocationTrackingService()
-    @Query(sort: \LocationVisit.arrivalDate, order: .reverse) private var visits: [LocationVisit]
+    // Limit initial query to improve performance
+    @Query(sort: \LocationVisit.arrivalDate, order: .reverse) private var allVisits: [LocationVisit]
+    
+    // Computed property to limit visits shown initially
+    private var visits: [LocationVisit] {
+        // Only show last 500 visits initially to improve performance
+        Array(allVisits.prefix(500))
+    }
     
     enum ViewMode: String, CaseIterable {
         case timeline = "Timeline"

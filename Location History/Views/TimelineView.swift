@@ -23,61 +23,24 @@ struct TimelineView: View {
     @State private var filterCategories: Set<String> = []
     @State private var showingDeleteConfirmation = false
     @State private var visitToDelete: LocationVisit?
+    @State private var selectedDate = Calendar.current.startOfDay(for: Date())
+    @State private var scrollToDate: Date?
+    @AppStorage("timelineSelectedDate") private var savedDateString = ""
+    
+    // Performance: Debounced search
+    @State private var debouncedSearchText = ""
+    @State private var searchDebounceTimer: Timer?
+    
+    // Performance: Cached filtered results
+    @State private var cachedFilteredVisits: [LocationVisit] = []
+    @State private var cachedGroupedVisits: [(Date, [LocationVisit])] = []
     
     var filteredVisits: [LocationVisit] {
-        visits.filter { visit in
-            // Text search
-            if !searchText.isEmpty {
-                let searchLower = searchText.lowercased()
-                let matchesName = visit.placeName.lowercased().contains(searchLower)
-                let matchesAddress = visit.address?.lowercased().contains(searchLower) ?? false
-                let matchesCategory = visit.placeCategory?.lowercased().contains(searchLower) ?? false
-                
-                if !matchesName && !matchesAddress && !matchesCategory {
-                    return false
-                }
-            }
-            
-            // Date filter
-            if let startDate = filterStartDate {
-                if visit.arrivalDate < startDate {
-                    return false
-                }
-            }
-            
-            if let endDate = filterEndDate {
-                if visit.arrivalDate > endDate {
-                    return false
-                }
-            }
-            
-            // Duration filter
-            if filterMinDuration > 0 {
-                if let duration = visit.duration, duration < filterMinDuration {
-                    return false
-                }
-            }
-            
-            // Category filter
-            if !filterCategories.isEmpty {
-                if let category = visit.placeCategory {
-                    if !filterCategories.contains(category) {
-                        return false
-                    }
-                } else {
-                    return false
-                }
-            }
-            
-            return true
-        }
+        cachedFilteredVisits
     }
     
     var groupedVisits: [(Date, [LocationVisit])] {
-        let grouped = Dictionary(grouping: filteredVisits) { visit in
-            Calendar.current.startOfDay(for: visit.arrivalDate)
-        }
-        return grouped.sorted { $0.key > $1.key }
+        cachedGroupedVisits
     }
     
     var activeFilterCount: Int {
@@ -99,6 +62,13 @@ struct TimelineView: View {
                             .foregroundColor(.secondary)
                         TextField("Search places...", text: $searchText)
                             .textFieldStyle(.plain)
+                            .onChange(of: searchText) { newValue in
+                                // Debounce search input
+                                searchDebounceTimer?.invalidate()
+                                searchDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { _ in
+                                    debouncedSearchText = newValue
+                                }
+                            }
                     }
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color(.systemGray6)))
@@ -151,108 +121,113 @@ struct TimelineView: View {
             }
             .padding()
             
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    // Active visit if tracking
-                    if let activeVisit = trackingService.activeVisit {
-                        ActiveVisitCard(visit: activeVisit)
-                            .padding(.horizontal)
+            // Date navigation header
+            CompactDateNavigator(
+                selectedDate: $selectedDate,
+                visits: filteredVisits,
+                onDateSelected: { date in
+                    scrollToDate = date
+                }
+            )
+            
+            ScrollViewReader { proxy in
+                // Use LazyVStack for better performance
+                ScrollView {
+                    LazyVStack(spacing: 20) {
+                        // Active visit if tracking
+                        if let activeVisit = trackingService.activeVisit {
+                            ActiveVisitCard(visit: activeVisit)
+                                .padding(.horizontal)
+                        }
+                    
+                    // Empty state
+                    if filteredVisits.isEmpty && trackingService.activeVisit == nil {
+                        EmptyStateView(
+                            activeFilterCount: activeFilterCount,
+                            trackingService: trackingService,
+                            onClearFilters: clearAllFilters
+                        )
                     }
-                
-                // Empty state
-                if filteredVisits.isEmpty && trackingService.activeVisit == nil {
-                    VStack(spacing: 16) {
-                        if activeFilterCount > 0 {
-                            // No results with filters
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 60))
-                                .foregroundColor(.gray)
-                            
-                            Text("No Matching Visits")
-                                .font(.title2)
-                                .fontWeight(.semibold)
-                            
-                            Text("Try adjusting your filters to see more results.")
-                                .font(.body)
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal)
-                            
-                            Button("Clear Filters") {
-                                searchText = ""
-                                filterStartDate = nil
-                                filterEndDate = nil
-                                filterMinDuration = 0
-                                filterCategories.removeAll()
-                            }
-                            .buttonStyle(.bordered)
-                            .padding(.top)
-                        } else {
-                            // No visits at all
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 60))
-                                .foregroundColor(.gray)
-                            
-                            Text("No Location History Yet")
-                                .font(.title2)
-                                .fontWeight(.semibold)
-                            
-                            Text("Start tracking to build your location history. Visit locations for at least \(Int(trackingService.configuration.minimumVisitDuration / 60)) minutes to record them.")
-                                .font(.body)
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal)
-                            
-                            if trackingService.isTracking {
-                                HStack {
-                                    ProgressView()
-                                        .scaleEffect(0.8)
-                                    Text("Currently tracking...")
+                    
+                    // Historical visits - using LazyVStack for performance
+                    ForEach(groupedVisits, id: \.0) { date, dayVisits in
+                        VStack(alignment: .leading, spacing: 12) {
+                            // Date header with ID for scrolling
+                            HStack {
+                                Text(date.formatted(.dateTime.weekday(.wide).month().day()))
+                                    .font(.headline)
+                                    .foregroundColor(.secondary)
+                                
+                                if Calendar.current.isDateInToday(date) {
+                                    Text("Today")
                                         .font(.caption)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(Color.blue.opacity(0.2)))
                                         .foregroundColor(.blue)
                                 }
-                                .padding(.top)
+                                
+                                Spacer()
+                                
+                                Text("\(dayVisits.count) visits")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.horizontal)
+                            .id(date) // Important for ScrollViewReader
+                            
+                            // Visits for this day
+                            ForEach(dayVisits) { visit in
+                                LocationTimelineItem(visit: visit)
+                                    .padding(.horizontal)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        selectedVisit = visit
+                                        // Small delay to ensure the binding is set properly
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                            showingDetails = true
+                                        }
+                                    }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button(role: .destructive) {
+                                            deleteVisit(visit)
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                    }
                             }
                         }
+                        .padding(.vertical, 8)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 60)
+                    }
+                    .padding(.vertical)
                 }
-                
-                // Historical visits
-                ForEach(groupedVisits, id: \.0) { date, dayVisits in
-                    VStack(alignment: .leading, spacing: 12) {
-                        // Date header
-                        Text(date.formatted(.dateTime.weekday(.wide).month().day()))
-                            .font(.headline)
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal)
-                        
-                        // Visits for this day
-                        ForEach(dayVisits) { visit in
-                            LocationTimelineItem(visit: visit)
-                                .padding(.horizontal)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    selectedVisit = visit
-                                    // Small delay to ensure the binding is set properly
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                                        showingDetails = true
-                                    }
-                                }
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        deleteVisit(visit)
-                                    } label: {
-                                        Label("Delete", systemImage: "trash")
-                                    }
-                                }
+                .onChange(of: scrollToDate) { newDate in
+                    if let date = newDate {
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            proxy.scrollTo(date, anchor: .top)
                         }
                     }
-                    .padding(.vertical, 8)
                 }
+                .onAppear {
+                    // Restore saved date on appear
+                    if !savedDateString.isEmpty,
+                       let savedDate = ISO8601DateFormatter().date(from: savedDateString) {
+                        selectedDate = Calendar.current.startOfDay(for: savedDate)
+                    }
+                    
+                    // Initial filter update
+                    updateFilteredVisits()
+                    
+                    // Scroll to selected date on appear
+                    if let firstVisitDate = groupedVisits.first(where: { Calendar.current.isDate($0.0, inSameDayAs: selectedDate) })?.0 {
+                        proxy.scrollTo(firstVisitDate, anchor: .top)
+                    }
                 }
-                .padding(.vertical)
+                .onChange(of: selectedDate) { newDate in
+                    // Save selected date when it changes
+                    savedDateString = ISO8601DateFormatter().string(from: newDate)
+                }
             }
         }
         .sheet(isPresented: $showingDetails) {
@@ -269,6 +244,84 @@ struct TimelineView: View {
                 availableCategories: getAllCategories()
             )
         }
+        // Update filters when any filter changes
+        .onChange(of: debouncedSearchText) { _ in updateFilteredVisits() }
+        .onChange(of: filterStartDate) { _ in updateFilteredVisits() }
+        .onChange(of: filterEndDate) { _ in updateFilteredVisits() }
+        .onChange(of: filterMinDuration) { _ in updateFilteredVisits() }
+        .onChange(of: filterCategories) { _ in updateFilteredVisits() }
+        .onChange(of: visits) { _ in updateFilteredVisits() }
+    }
+    
+    private func updateFilteredVisits() {
+        // Perform filtering on background queue for performance
+        Task.detached(priority: .userInitiated) {
+            let filtered = self.visits.filter { visit in
+                // Text search
+                if !self.debouncedSearchText.isEmpty {
+                    let searchLower = self.debouncedSearchText.lowercased()
+                    let matchesName = visit.placeName.lowercased().contains(searchLower)
+                    let matchesAddress = visit.address?.lowercased().contains(searchLower) ?? false
+                    let matchesCategory = visit.placeCategory?.lowercased().contains(searchLower) ?? false
+                    
+                    if !matchesName && !matchesAddress && !matchesCategory {
+                        return false
+                    }
+                }
+                
+                // Date filter
+                if let startDate = self.filterStartDate {
+                    if visit.arrivalDate < startDate {
+                        return false
+                    }
+                }
+                
+                if let endDate = self.filterEndDate {
+                    if visit.arrivalDate > endDate {
+                        return false
+                    }
+                }
+                
+                // Duration filter
+                if self.filterMinDuration > 0 {
+                    if let duration = visit.duration, duration < self.filterMinDuration {
+                        return false
+                    }
+                }
+                
+                // Category filter
+                if !self.filterCategories.isEmpty {
+                    if let category = visit.placeCategory {
+                        if !self.filterCategories.contains(category) {
+                            return false
+                        }
+                    } else {
+                        return false
+                    }
+                }
+                
+                return true
+            }
+            
+            let grouped = Dictionary(grouping: filtered) { visit in
+                Calendar.current.startOfDay(for: visit.arrivalDate)
+            }
+            let sortedGroups = grouped.sorted { $0.key > $1.key }
+            
+            await MainActor.run {
+                self.cachedFilteredVisits = filtered
+                self.cachedGroupedVisits = sortedGroups
+            }
+        }
+    }
+    
+    private func clearAllFilters() {
+        searchText = ""
+        debouncedSearchText = ""
+        filterStartDate = nil
+        filterEndDate = nil
+        filterMinDuration = 0
+        filterCategories.removeAll()
     }
     
     private func formatDateRange() -> String {
@@ -312,6 +365,66 @@ struct TimelineView: View {
         } catch {
             print("Failed to delete visit: \(error)")
         }
+    }
+}
+
+// MARK: - Empty State View
+struct EmptyStateView: View {
+    let activeFilterCount: Int
+    let trackingService: LocationTrackingService
+    let onClearFilters: () -> Void
+    
+    var body: some View {
+        VStack(spacing: 16) {
+            if activeFilterCount > 0 {
+                // No results with filters
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 60))
+                    .foregroundColor(.gray)
+                
+                Text("No Matching Visits")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                
+                Text("Try adjusting your filters to see more results.")
+                    .font(.body)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                
+                Button("Clear Filters", action: onClearFilters)
+                    .buttonStyle(.bordered)
+                    .padding(.top)
+            } else {
+                // No visits at all
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.system(size: 60))
+                    .foregroundColor(.gray)
+                
+                Text("No Location History Yet")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                
+                Text("Start tracking to build your location history. Visit locations for at least \(Int(trackingService.configuration.minimumVisitDuration / 60)) minutes to record them.")
+                    .font(.body)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                
+                if trackingService.isTracking {
+                    HStack {
+                        ProgressView()
+                            .scaleEffect(0.8)
+                        Text("Currently tracking...")
+                            .font(.caption)
+                            .foregroundColor(.blue)
+                    }
+                    .padding(.top)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
     }
 }
 
@@ -364,7 +477,8 @@ struct ActiveVisitCard: View {
     let visit: LocationVisit
     @State private var elapsedTime = TimeInterval(0)
     
-    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    // Reduced timer frequency for performance
+    let timer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
