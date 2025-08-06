@@ -275,12 +275,16 @@ struct SettingsView: View {
                                     .tag("comfortable")
                                 Label("Dense", systemImage: "list.bullet")
                                     .tag("dense")
+                                Label("Timeline", systemImage: "clock")
+                                    .tag("timeline")
                             }
                             .pickerStyle(.segmented)
                             
                             Text(journalDisplayMode == "comfortable" ? 
                                  "Cards with photos and moods for emotional journaling" : 
-                                 "Compact list view for quick daily review")
+                                 journalDisplayMode == "dense" ?
+                                 "Compact list view for quick daily review" :
+                                 "Google Maps-style timeline with map and travel segments")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                                 .padding(.top, 4)

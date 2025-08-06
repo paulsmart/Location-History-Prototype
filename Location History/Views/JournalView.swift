@@ -37,6 +37,19 @@ struct JournalView: View {
         visits.map { $0.arrivalDate }
     }
     
+    private func formatDateForTimeline(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) {
+            return "Today"
+        } else if calendar.isDateInYesterday(date) {
+            return "Yesterday"
+        } else {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "EEE, MMM d, yyyy"
+            return formatter.string(from: date)
+        }
+    }
+    
     private var daySummary: String {
         let count = filteredVisits.count
         let calendar = Calendar.current
@@ -162,7 +175,7 @@ struct JournalView: View {
                         availableDates: availableDates
                     )
                 }
-            } else {
+            } else if displayMode == "dense" {
                 // Dense mode view
                 VStack(spacing: 0) {
                     // Day navigator
@@ -180,6 +193,65 @@ struct JournalView: View {
                     )
                 }
                 .navigationTitle("Journal")
+                .navigationBarTitleDisplayMode(.inline)
+                .sheet(isPresented: $showingDatePicker) {
+                    JournalCalendarSheet(
+                        date: $selectedDate,
+                        availableDates: availableDates
+                    )
+                }
+            } else {
+                // Timeline mode view
+                VStack(spacing: 0) {
+                    // Day navigator with date dropdown
+                    HStack {
+                        Button(action: {
+                            selectedDate = Calendar.current.date(byAdding: .day, value: -1, to: selectedDate) ?? selectedDate
+                        }) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 18))
+                                .foregroundColor(.primary)
+                        }
+                        
+                        Spacer()
+                        
+                        Button(action: {
+                            showingDatePicker = true
+                        }) {
+                            HStack(spacing: 4) {
+                                Text(formatDateForTimeline(selectedDate))
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(.primary)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        
+                        Spacer()
+                        
+                        Button(action: {
+                            selectedDate = Calendar.current.date(byAdding: .day, value: 1, to: selectedDate) ?? selectedDate
+                        }) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 18))
+                                .foregroundColor(.primary)
+                        }
+                        .disabled(Calendar.current.isDateInToday(selectedDate))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color(.systemBackground))
+                    
+                    Divider()
+                    
+                    // Timeline view
+                    TimelineJournalView(
+                        visits: filteredVisits,
+                        trackingService: trackingService
+                    )
+                }
+                .navigationTitle("Timeline")
                 .navigationBarTitleDisplayMode(.inline)
                 .sheet(isPresented: $showingDatePicker) {
                     JournalCalendarSheet(
