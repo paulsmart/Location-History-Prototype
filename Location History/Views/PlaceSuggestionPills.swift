@@ -241,7 +241,7 @@ struct SuggestionPill: View {
                     Image(systemName: suggestion.icon)
                         .font(.system(size: 12, weight: .medium))
                 } else if !suggestion.icon.isEmpty {
-                    Text(suggestion.icon)
+                    Image(systemName: suggestion.icon)
                         .font(.system(size: 14))
                 }
                 

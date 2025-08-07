@@ -7,6 +7,7 @@
 
 import SwiftUI
 import SwiftData
+import CoreLocation
 
 struct TimelineListItem: View {
     let visit: LocationVisit
@@ -16,6 +17,8 @@ struct TimelineListItem: View {
     let onEditPlace: () -> Void
     
     @State private var showingPlacePicker = false
+    @State private var showingUpdateAllAlert = false
+    @State private var pendingPlaceName: String?
     @Environment(\.modelContext) private var modelContext
     
     private var isHome: Bool {
@@ -80,7 +83,6 @@ struct TimelineListItem: View {
                                 .padding(4)
                                 .background(Circle().fill(Color(.systemGray6)))
                         }
-                        .opacity(showSuggestionPills ? 0 : 1)
                     }
                     
                     // Address if available and not home
@@ -131,6 +133,19 @@ struct TimelineListItem: View {
         .sheet(isPresented: $showingPlacePicker) {
             PlacePickerSheet(visit: visit)
         }
+        .alert("Update All Visits?", isPresented: $showingUpdateAllAlert) {
+            Button("This Visit Only") {
+                applyPlaceSelection(updateAll: false)
+            }
+            Button("All Visits Here") {
+                applyPlaceSelection(updateAll: true)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingPlaceName = nil
+            }
+        } message: {
+            Text("Would you like to update the name for all visits to this location, or just this one?")
+        }
     }
     
     private func confirmCurrentPlace() {
@@ -143,16 +158,37 @@ struct TimelineListItem: View {
     }
     
     private func selectPlace(_ placeName: String) {
-        visit.placeName = placeName
-        visit.confidence = .high
+        pendingPlaceName = placeName
+        showingUpdateAllAlert = true
+    }
+    
+    private func applyPlaceSelection(updateAll: Bool) {
+        guard let placeName = pendingPlaceName else { return }
         
-        // Check if this is a nickname
-        let customNames = try? modelContext.fetch(FetchDescriptor<CustomLocationName>())
-        if let customNames = customNames {
-            for custom in customNames {
-                if custom.name == placeName {
-                    visit.hasCustomName = true
-                    break
+        if updateAll {
+            // Use LocationNameManager to update all visits at this location
+            let nameManager = LocationNameManager()
+            nameManager.setModelContext(modelContext)
+            nameManager.configuration = TrackingConfiguration()
+            
+            // Set custom name for the location which will update all visits
+            nameManager.setCustomName(placeName, for: visit.coordinate, radius: 100)
+            
+            // Also update confidence for this visit
+            visit.confidence = .high
+        } else {
+            // Update only this visit
+            visit.placeName = placeName
+            visit.confidence = .high
+            
+            // Check if this is a nickname
+            let customNames = try? modelContext.fetch(FetchDescriptor<CustomLocationName>())
+            if let customNames = customNames {
+                for custom in customNames {
+                    if custom.name == placeName {
+                        visit.hasCustomName = true
+                        break
+                    }
                 }
             }
         }

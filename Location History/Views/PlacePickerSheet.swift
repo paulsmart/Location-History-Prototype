@@ -19,6 +19,8 @@ struct PlacePickerSheet: View {
     @State private var searchResults: [PlaceOption] = []
     @State private var isLoading = true
     @State private var isSearching = false
+    @State private var showingUpdateAllAlert = false
+    @State private var pendingPlaceSelection: PlaceOption?
     
     @Query private var customLocationNames: [CustomLocationName]
     
@@ -123,6 +125,19 @@ struct PlacePickerSheet: View {
         }
         .task {
             await loadNearbyPlaces()
+        }
+        .alert("Update All Visits?", isPresented: $showingUpdateAllAlert) {
+            Button("This Visit Only") {
+                applyPlaceSelection(updateAll: false)
+            }
+            Button("All Visits Here") {
+                applyPlaceSelection(updateAll: true)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingPlaceSelection = nil
+            }
+        } message: {
+            Text("Would you like to update the name for all visits to this location, or just this one?")
         }
     }
     
@@ -234,16 +249,38 @@ struct PlacePickerSheet: View {
     }
     
     private func selectPlace(_ option: PlaceOption) {
-        switch option.type {
-        case .nickname, .smartSuggestion:
-            visit.placeName = option.name
-            visit.hasCustomName = true
-            visit.confidence = .high
+        // Store the pending selection and show alert
+        pendingPlaceSelection = option
+        showingUpdateAllAlert = true
+    }
+    
+    private func applyPlaceSelection(updateAll: Bool) {
+        guard let option = pendingPlaceSelection else { return }
+        
+        if updateAll {
+            // Use LocationNameManager to update all visits at this location
+            let nameManager = LocationNameManager()
+            nameManager.setModelContext(modelContext)
+            nameManager.configuration = TrackingConfiguration() // Use default config
             
-        case .poi:
-            visit.placeName = option.name
-            visit.hasCustomName = false
-            visit.confidence = option.confidence ?? .medium
+            // Set custom name for the location which will update all visits
+            nameManager.setCustomName(option.name, for: visit.coordinate, radius: 100)
+            
+            // Also update confidence for this visit
+            visit.confidence = .high
+        } else {
+            // Update only this visit
+            switch option.type {
+            case .nickname, .smartSuggestion:
+                visit.placeName = option.name
+                visit.hasCustomName = true
+                visit.confidence = .high
+                
+            case .poi:
+                visit.placeName = option.name
+                visit.hasCustomName = false
+                visit.confidence = .high
+            }
         }
         
         do {
@@ -257,26 +294,20 @@ struct PlacePickerSheet: View {
     private func createNickname(_ name: String) {
         guard !name.isEmpty else { return }
         
-        // Create custom location name
-        let customName = CustomLocationName(
+        // Create a PlaceOption for the nickname and trigger the alert
+        let nicknameOption = PlaceOption(
             name: name,
-            latitude: visit.latitude,
-            longitude: visit.longitude,
-            radius: 50 // Default 50m radius
+            subtitle: "Your nickname",
+            distance: 0,
+            type: .nickname,
+            coordinate: visit.coordinate,
+            confidence: .high,
+            services: [],
+            icon: iconForNickname(name)
         )
-        modelContext.insert(customName)
         
-        // Update visit
-        visit.placeName = name
-        visit.hasCustomName = true
-        visit.confidence = .high
-        
-        do {
-            try modelContext.save()
-            dismiss()
-        } catch {
-            print("Failed to create nickname: \(error)")
-        }
+        pendingPlaceSelection = nicknameOption
+        showingUpdateAllAlert = true
     }
     
     private func loadMorePlaces() {
