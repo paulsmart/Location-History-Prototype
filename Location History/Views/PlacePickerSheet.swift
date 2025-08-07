@@ -59,6 +59,7 @@ struct PlacePickerSheet: View {
                         nearbyPlaces: nearbyPlaces,
                         selectedPlace: $selectedPlace
                     )
+                    .frame(height: 180)
                     .padding(.horizontal)
                     .padding(.top)
                 }
@@ -78,16 +79,16 @@ struct PlacePickerSheet: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            // Create option if searching
-                            if !searchText.isEmpty {
-                                CreateNicknameOption(name: searchText) {
-                                    createNickname(searchText)
+                                // Create option if searching
+                                if !searchText.isEmpty {
+                                    CreateNicknameOption(name: searchText) {
+                                        createNickname(searchText)
+                                    }
+                                    .padding(.horizontal)
                                 }
-                                .padding(.horizontal)
-                            }
-                            
-                            // Main content
-                            if isSearching && !searchResults.isEmpty {
+                                
+                                // Main content
+                                if isSearching && !searchResults.isEmpty {
                                 // Search results
                                 PlacePickerSectionHeader(title: "SEARCH RESULTS")
                                     .padding(.horizontal)

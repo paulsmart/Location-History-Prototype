@@ -15,7 +15,6 @@ struct PlacePickerMapView: View {
     @Binding var selectedPlace: PlacePickerSheet.PlaceOption?
     @State private var showFullScreen = false
     @State private var region: MKCoordinateRegion
-    @FocusState private var isMapFocused: Bool
     
     init(visitLocation: CLLocationCoordinate2D, nearbyPlaces: [PlacePickerSheet.PlaceOption], selectedPlace: Binding<PlacePickerSheet.PlaceOption?>) {
         self.visitLocation = visitLocation
@@ -37,7 +36,6 @@ struct PlacePickerMapView: View {
                     )
                 }
             }
-            .frame(height: 180)
             .cornerRadius(12)
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
