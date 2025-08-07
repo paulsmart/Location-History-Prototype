@@ -22,7 +22,20 @@ struct TimelineListItem: View {
     @Environment(\.modelContext) private var modelContext
     
     private var isHome: Bool {
-        visit.placeName.lowercased().contains("home")
+        visit.placeName.lowercased() == "home"
+    }
+    
+    private var isWork: Bool {
+        visit.placeName.lowercased() == "work"
+    }
+    
+    private var isCustomPlace: Bool {
+        // Home, Work, or other user-defined nicknames
+        visit.hasCustomName || isHome || isWork
+    }
+    
+    private var placeIcon: (icon: String, color: Color) {
+        PlaceCategoryIcon.icon(for: visit.placeName, category: visit.placeCategory)
     }
     
     private var showSuggestionPills: Bool {
@@ -30,11 +43,39 @@ struct TimelineListItem: View {
     }
     
     private var placeNameDisplay: String {
-        if visit.confidence == .low && !visit.hasCustomName {
-            return "Visited \(visit.placeName)?"
+        // Google Maps Timeline format rules:
+        // 1. If it's a street address (starts with number), show just the street part
+        // 2. If it's a POI name, show the name
+        // 3. If it's Home/Work, show that
+        // 4. Add "?" suffix only for low-confidence POI names (not addresses)
+        
+        let isStreetAddress = visit.placeName.first?.isNumber ?? false
+        
+        if isStreetAddress {
+            // For street addresses, just show the street part (no city/state)
+            // E.g., "123 Main St" instead of "123 Main St, Provo, UT 84604"
+            if let streetOnly = visit.placeName.components(separatedBy: ",").first {
+                return streetOnly.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return visit.placeName
+        } else if visit.confidence == .low && !visit.hasCustomName {
+            // Low confidence POI name - add question mark
+            return "\(visit.placeName)?"
         } else {
+            // High confidence POI or custom name - show as is
             return visit.placeName
         }
+    }
+    
+    private var addressDisplay: String? {
+        // Address line formatting rules:
+        // 1. Street address as name - show FULL address below
+        // 2. POI with address - show FULL address below  
+        // 3. Custom places (Home/Work) - show FULL address below
+        // 4. No address available - show nothing
+        
+        // Always show full address if available
+        return visit.address
     }
     
     private var timeDisplay: String {
@@ -56,15 +97,15 @@ struct TimelineListItem: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
-                // Icon
+                // Icon with category-specific symbol
                 ZStack {
                     Circle()
-                        .fill(isHome ? Color.blue.opacity(0.2) : Color.gray.opacity(0.1))
+                        .fill(placeIcon.color.opacity(0.15))
                         .frame(width: 40, height: 40)
                     
-                    Image(systemName: isHome ? "house.fill" : "mappin.circle.fill")
-                        .font(.system(size: isHome ? 18 : 20))
-                        .foregroundColor(isHome ? .blue : .gray)
+                    Image(systemName: placeIcon.icon)
+                        .font(.system(size: 18))
+                        .foregroundColor(placeIcon.color)
                 }
                 
                 // Content
@@ -88,10 +129,10 @@ struct TimelineListItem: View {
                         }
                     }
                     
-                    // Address if available and not home
-                    if !isHome, let address = visit.address {
+                    // Address display (follows Google Maps format)
+                    if let address = addressDisplay {
                         Text(address)
-                            .font(.system(size: 14))
+                            .font(.system(size: 13))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }

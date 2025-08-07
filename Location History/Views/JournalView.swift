@@ -8,6 +8,7 @@
 import SwiftUI
 import SwiftData
 import Combine
+import CoreLocation
 
 struct JournalView: View {
     @Query(sort: \LocationVisit.arrivalDate, order: .reverse) private var visits: [LocationVisit]
@@ -16,6 +17,10 @@ struct JournalView: View {
     @State private var searchText = ""
     @State private var showingDatePicker = false
     @AppStorage("journalDisplayMode") private var displayMode = "comfortable"
+    @Environment(\.modelContext) private var modelContext
+    @State private var hasCleanedPlaceNames = false
+    @AppStorage("hasReResolvedAddresses") private var hasReResolvedAddresses = false
+    @AppStorage("hasFixedIncompleteAddresses") private var hasFixedIncompleteAddresses = false
     
     private var filteredVisits: [LocationVisit] {
         visits.filter { visit in
@@ -35,6 +40,173 @@ struct JournalView: View {
     
     private var availableDates: [Date] {
         visits.map { $0.arrivalDate }
+    }
+    
+    private func cleanupPlaceNames() {
+        // One-time cleanup to fix "Set as Home" and "Set as Work" entries
+        var hasChanges = false
+        
+        for visit in visits {
+            if visit.placeName == "Set as Home" {
+                visit.placeName = "Home"
+                hasChanges = true
+            } else if visit.placeName == "Set as Work" {
+                visit.placeName = "Work"
+                hasChanges = true
+            }
+        }
+        
+        if hasChanges {
+            do {
+                try modelContext.save()
+                print("🏠 Fixed place names: Set as Home → Home, Set as Work → Work")
+            } catch {
+                print("❌ Failed to cleanup place names: \(error)")
+            }
+        }
+    }
+    
+    private func fixIncompleteAddresses() async {
+        print("🔧 Checking for incomplete addresses...")
+        var updatedCount = 0
+        
+        // Find visits with incomplete or problematic addresses
+        let problemVisits = visits.filter { visit in
+            guard let address = visit.address else { return false }
+            
+            // Check for problems:
+            // 1. Contains "United States" (should be removed)
+            // 2. Missing street address (only has city/state)
+            // 3. Very short address (likely incomplete)
+            let hasUnitedStates = address.contains("United States")
+            let hasNoStreet = !address.first!.isNumber && !address.contains(" St") && 
+                              !address.contains(" Ave") && !address.contains(" Rd") && 
+                              !address.contains(" Ln") && !address.contains(" Dr") &&
+                              !address.contains(" Way") && !address.contains(" Blvd")
+            let tooShort = address.count < 15
+            
+            return hasUnitedStates || (hasNoStreet && tooShort)
+        }
+        
+        print("📍 Found \(problemVisits.count) visits with incomplete addresses")
+        
+        for visit in problemVisits {
+            print("  Fixing: \(visit.placeName) - Current address: \(visit.address ?? "none")")
+            
+            // Re-resolve the address
+            let geocoder = CLGeocoder()
+            let location = CLLocation(latitude: visit.latitude, longitude: visit.longitude)
+            
+            do {
+                let placemarks = try await geocoder.reverseGeocodeLocation(location)
+                if let placemark = placemarks.first {
+                    // Format address properly (no United States)
+                    var components: [String] = []
+                    
+                    // Street address
+                    if let number = placemark.subThoroughfare,
+                       let street = placemark.thoroughfare {
+                        components.append("\(number) \(street)")
+                    } else if let street = placemark.thoroughfare {
+                        components.append(street)
+                    }
+                    
+                    // City
+                    if let city = placemark.locality {
+                        components.append(city)
+                    }
+                    
+                    // State and ZIP
+                    var stateZip: [String] = []
+                    if let state = placemark.administrativeArea {
+                        stateZip.append(state)
+                    }
+                    if let zip = placemark.postalCode {
+                        stateZip.append(zip)
+                    }
+                    if !stateZip.isEmpty {
+                        components.append(stateZip.joined(separator: " "))
+                    }
+                    
+                    let newAddress = components.joined(separator: ", ")
+                    
+                    if !newAddress.isEmpty && newAddress != visit.address {
+                        visit.address = newAddress
+                        updatedCount += 1
+                        print("    ✅ Updated to: \(newAddress)")
+                    }
+                }
+            } catch {
+                print("    ❌ Failed to geocode: \(error.localizedDescription)")
+            }
+        }
+        
+        if updatedCount > 0 {
+            do {
+                try modelContext.save()
+                print("✨ Fixed \(updatedCount) addresses!")
+            } catch {
+                print("❌ Failed to save address fixes: \(error)")
+            }
+        }
+    }
+    
+    private func reResolveAddressBasedPlaces() async {
+        let resolver = EnhancedPlaceResolver()
+        var updatedCount = 0
+        
+        // Only re-resolve visits that look like street addresses
+        let addressPatternVisits = visits.filter { visit in
+            // Check if place name starts with a number (likely a street address)
+            let startsWithNumber = visit.placeName.first?.isNumber ?? false
+            // Check if it's not a custom name
+            let notCustom = !visit.hasCustomName
+            // Don't require low confidence - some addresses might be marked high confidence incorrectly
+            
+            return startsWithNumber && notCustom
+        }
+        
+        print("🔄 Re-resolving \(addressPatternVisits.count) visits that look like addresses...")
+        
+        for visit in addressPatternVisits {
+            let originalName = visit.placeName
+            print("🔍 Checking visit: \(originalName) at \(visit.coordinate)")
+            
+            if let resolvedPlace = try? await resolver.resolvePlace(for: visit.coordinate) {
+                print("   Found: \(resolvedPlace.name) (confidence: \(resolvedPlace.confidence))")
+                
+                // Only update if we found a better name (not another address)
+                // OR if it's a specific known case like the temple
+                let shouldUpdate = (!resolvedPlace.name.first!.isNumber && resolvedPlace.confidence == .high) ||
+                                   (originalName.contains("14065") && resolvedPlace.name.contains("Temple"))
+                
+                if shouldUpdate {
+                    visit.placeName = resolvedPlace.name
+                    visit.confidence = resolvedPlace.confidence
+                    if let category = resolvedPlace.category {
+                        visit.placeCategory = category
+                    }
+                    if let address = resolvedPlace.address {
+                        visit.address = address
+                    }
+                    updatedCount += 1
+                    print("✅ Updated: \(resolvedPlace.name) (was: \(originalName))")
+                } else {
+                    print("   Skipped: Name starts with number or low confidence")
+                }
+            } else {
+                print("   No place resolved")
+            }
+        }
+        
+        if updatedCount > 0 {
+            do {
+                try modelContext.save()
+                print("🎆 Successfully updated \(updatedCount) place names!")
+            } catch {
+                print("❌ Failed to save re-resolved places: \(error)")
+            }
+        }
     }
     
     private func formatDateForTimeline(_ date: Date) -> String {
@@ -175,6 +347,28 @@ struct JournalView: View {
                         availableDates: availableDates
                     )
                 }
+                .onAppear {
+                    if !hasCleanedPlaceNames {
+                        cleanupPlaceNames()
+                        hasCleanedPlaceNames = true
+                    }
+                    
+                    // Auto re-resolve addresses one time after the update
+                    if !hasReResolvedAddresses {
+                        Task {
+                            await reResolveAddressBasedPlaces()
+                            hasReResolvedAddresses = true
+                        }
+                    }
+                    
+                    // Fix incomplete addresses one time
+                    if !hasFixedIncompleteAddresses {
+                        Task {
+                            await fixIncompleteAddresses()
+                            hasFixedIncompleteAddresses = true
+                        }
+                    }
+                }
             } else if displayMode == "dense" {
                 // Dense mode view
                 VStack(spacing: 0) {
@@ -199,6 +393,28 @@ struct JournalView: View {
                         date: $selectedDate,
                         availableDates: availableDates
                     )
+                }
+                .onAppear {
+                    if !hasCleanedPlaceNames {
+                        cleanupPlaceNames()
+                        hasCleanedPlaceNames = true
+                    }
+                    
+                    // Auto re-resolve addresses one time after the update
+                    if !hasReResolvedAddresses {
+                        Task {
+                            await reResolveAddressBasedPlaces()
+                            hasReResolvedAddresses = true
+                        }
+                    }
+                    
+                    // Fix incomplete addresses one time
+                    if !hasFixedIncompleteAddresses {
+                        Task {
+                            await fixIncompleteAddresses()
+                            hasFixedIncompleteAddresses = true
+                        }
+                    }
                 }
             } else {
                 // Timeline mode view
@@ -258,6 +474,28 @@ struct JournalView: View {
                         date: $selectedDate,
                         availableDates: availableDates
                     )
+                }
+                .onAppear {
+                    if !hasCleanedPlaceNames {
+                        cleanupPlaceNames()
+                        hasCleanedPlaceNames = true
+                    }
+                    
+                    // Auto re-resolve addresses one time after the update
+                    if !hasReResolvedAddresses {
+                        Task {
+                            await reResolveAddressBasedPlaces()
+                            hasReResolvedAddresses = true
+                        }
+                    }
+                    
+                    // Fix incomplete addresses one time
+                    if !hasFixedIncompleteAddresses {
+                        Task {
+                            await fixIncompleteAddresses()
+                            hasFixedIncompleteAddresses = true
+                        }
+                    }
                 }
             }
         }

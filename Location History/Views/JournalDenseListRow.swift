@@ -58,6 +58,13 @@ struct JournalDenseListRow: View {
             }
             .frame(width: 65, alignment: .trailing)
             
+            // Category icon
+            let icon = PlaceCategoryIcon.icon(for: visit.placeName, category: visit.placeCategory)
+            Image(systemName: icon.icon)
+                .font(.system(size: 16))
+                .foregroundColor(icon.color)
+                .frame(width: 20)
+            
             // Location information
             VStack(alignment: .leading, spacing: 4) {
                 switch displayMode {
@@ -84,15 +91,10 @@ struct JournalDenseListRow: View {
                     }
                     
                 case .suggestions(let address):
-                    HStack(spacing: 4) {
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                        Text(address)
-                            .font(.system(size: 15))
-                            .foregroundColor(.primary)
-                            .lineLimit(1)
-                    }
+                    Text(address)
+                        .font(.system(size: 15))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
                     
                     // Show suggestion chips if we have nearby places
                     if showingSuggestions {

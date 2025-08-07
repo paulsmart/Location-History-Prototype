@@ -8,6 +8,7 @@
 import SwiftUI
 import SwiftData
 import CoreLocation
+import MapKit
 
 struct PlacePickerSheet: View {
     let visit: LocationVisit
@@ -23,6 +24,7 @@ struct PlacePickerSheet: View {
     @State private var pendingPlaceSelection: PlaceOption?
     @State private var selectedPlace: PlaceOption?
     @State private var hasLoadedPlaces = false
+    @State private var visitAddress: String?
     
     @Query private var customLocationNames: [CustomLocationName]
     
@@ -31,6 +33,7 @@ struct PlacePickerSheet: View {
         let id = UUID()
         let name: String
         let subtitle: String
+        let address: String? // Street address
         let distance: Double
         let type: PlaceType
         let coordinate: CLLocationCoordinate2D
@@ -53,13 +56,12 @@ struct PlacePickerSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Inline map preview
-                if !isLoading && !nearbyPlaces.isEmpty {
+                if !isLoading {
                     PlacePickerMapView(
                         visitLocation: visit.coordinate,
-                        nearbyPlaces: nearbyPlaces,
-                        selectedPlace: $selectedPlace
+                        visitAddress: visitAddress
                     )
-                    .frame(height: 180)
+                    .frame(height: 200)  // Slightly taller to accommodate address
                     .padding(.horizontal)
                     .padding(.top)
                 }
@@ -196,6 +198,7 @@ struct PlacePickerSheet: View {
                 places.append(PlaceOption(
                     name: customName.name,
                     subtitle: "Your nickname",
+                    address: nil, // Nicknames don't need addresses
                     distance: distance,
                     type: .nickname,
                     coordinate: CLLocationCoordinate2D(
@@ -216,11 +219,26 @@ struct PlacePickerSheet: View {
             radius: 500
         )
         
-        // Convert grouped places to options
+        // Fetch visit address
+        let clGeocoder = CLGeocoder()
+        let location = CLLocation(latitude: visit.latitude, longitude: visit.longitude)
+        if let placemark = try? await clGeocoder.reverseGeocodeLocation(location).first {
+            visitAddress = formatAddress(from: placemark)
+        }
+        
+        // Convert grouped places to options with addresses
         for grouped in groupedPlaces {
+            // Get address for each POI
+            var poiAddress: String?
+            let poiLocation = CLLocation(latitude: grouped.coordinate.latitude, longitude: grouped.coordinate.longitude)
+            if let placemark = try? await clGeocoder.reverseGeocodeLocation(poiLocation).first {
+                poiAddress = formatAddress(from: placemark)
+            }
+            
             places.append(PlaceOption(
                 name: grouped.primaryName,
                 subtitle: formatPOISubtitle(grouped),
+                address: poiAddress,
                 distance: grouped.distance,
                 type: .poi,
                 coordinate: grouped.coordinate,
@@ -252,6 +270,7 @@ struct PlacePickerSheet: View {
             return PlaceOption(
                 name: "Set as Home",
                 subtitle: "Based on your visit patterns",
+                address: visitAddress,
                 distance: 0,
                 type: .smartSuggestion,
                 coordinate: visit.coordinate,
@@ -263,6 +282,7 @@ struct PlacePickerSheet: View {
             return PlaceOption(
                 name: "Set as Work",
                 subtitle: "Based on your visit patterns",
+                address: visitAddress,
                 distance: 0,
                 type: .smartSuggestion,
                 coordinate: visit.coordinate,
@@ -298,6 +318,21 @@ struct PlacePickerSheet: View {
     private func applyPlaceSelection(updateAll: Bool) {
         guard let option = pendingPlaceSelection else { return }
         
+        // Determine the actual place name to use
+        let placeName: String
+        if option.type == .smartSuggestion {
+            // Convert "Set as Home" to "Home", "Set as Work" to "Work"
+            if option.name == "Set as Home" {
+                placeName = "Home"
+            } else if option.name == "Set as Work" {
+                placeName = "Work"
+            } else {
+                placeName = option.name
+            }
+        } else {
+            placeName = option.name
+        }
+        
         if updateAll {
             // Use LocationNameManager to update all visits at this location
             let nameManager = LocationNameManager()
@@ -305,7 +340,7 @@ struct PlacePickerSheet: View {
             nameManager.configuration = TrackingConfiguration() // Use default config
             
             // Set custom name for the location which will update all visits
-            nameManager.setCustomName(option.name, for: visit.coordinate, radius: 100)
+            nameManager.setCustomName(placeName, for: visit.coordinate, radius: 100)
             
             // Also update confidence for this visit
             visit.confidence = .high
@@ -313,12 +348,12 @@ struct PlacePickerSheet: View {
             // Update only this visit
             switch option.type {
             case .nickname, .smartSuggestion:
-                visit.placeName = option.name
+                visit.placeName = placeName
                 visit.hasCustomName = true
                 visit.confidence = .high
                 
             case .poi:
-                visit.placeName = option.name
+                visit.placeName = placeName
                 visit.hasCustomName = false
                 visit.confidence = .high
             }
@@ -339,6 +374,7 @@ struct PlacePickerSheet: View {
         let nicknameOption = PlaceOption(
             name: name,
             subtitle: "Your nickname",
+            address: visitAddress,
             distance: 0,
             type: .nickname,
             coordinate: visit.coordinate,
@@ -404,6 +440,31 @@ struct PlacePickerSheet: View {
         }
         
         return parts.joined(separator: " • ")
+    }
+    
+    private func formatAddress(from placemark: CLPlacemark) -> String {
+        var components: [String] = []
+        
+        // Street number and name
+        if let number = placemark.subThoroughfare {
+            components.append(number)
+        }
+        if let street = placemark.thoroughfare {
+            components.append(street)
+        }
+        
+        // City and state
+        if components.isEmpty {
+            // If no street address, use locality and state
+            if let city = placemark.locality {
+                components.append(city)
+            }
+            if let state = placemark.administrativeArea {
+                components.append(state)
+            }
+        }
+        
+        return components.joined(separator: " ")
     }
 }
 
@@ -501,6 +562,14 @@ struct PlaceOptionRow: View {
                     Text(option.subtitle)
                         .font(.caption)
                         .foregroundColor(.secondary)
+                    
+                    // Show address if available
+                    if let address = option.address {
+                        Text(address)
+                            .font(.caption)
+                            .foregroundColor(Color.secondary.opacity(0.7))
+                            .lineLimit(1)
+                    }
                     
                     // Service indicators for POIs
                     if option.type == .poi && !option.services.isEmpty {

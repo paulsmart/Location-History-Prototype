@@ -17,7 +17,9 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var trackingPaused = false
     @State private var showingAPIKeys = false
+    @State private var showingMigrationView = false
     @AppStorage("journalDisplayMode") private var journalDisplayMode = "comfortable"
+    @AppStorage("showTravelSegments") private var showTravelSegments = true
     
     var body: some View {
         NavigationStack {
@@ -230,6 +232,15 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.bordered)
                         .foregroundColor(.red)
+                        
+                        Button(action: {
+                            showingMigrationView = true
+                        }) {
+                            Label("Update All Past Data", systemImage: "arrow.triangle.2.circlepath")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.bordered)
+                        .foregroundColor(.blue)
                     }
                     .padding()
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color(.systemGray6)))
@@ -288,6 +299,22 @@ struct SettingsView: View {
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                                 .padding(.top, 4)
+                        }
+                        
+                        // Show travel segments toggle (only visible in timeline mode)
+                        if journalDisplayMode == "timeline" {
+                            Divider()
+                                .padding(.vertical, 8)
+                            
+                            Toggle(isOn: $showTravelSegments) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Show Travel Segments")
+                                        .font(.subheadline)
+                                    Text("Display walking, driving, and transit between visits")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
                         }
                     }
                     .padding()
@@ -363,6 +390,9 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showingAPIKeys) {
                 APIKeysSettingsView()
+            }
+            .sheet(isPresented: $showingMigrationView) {
+                DataMigrationView()
             }
         }
     }

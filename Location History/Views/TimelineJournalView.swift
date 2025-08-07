@@ -17,6 +17,7 @@ struct TimelineJournalView: View {
     @State private var showingEditSheet = false
     @State private var editingVisit: LocationVisit?
     @Environment(\.modelContext) private var modelContext
+    @AppStorage("showTravelSegments") private var showTravelSegments = true
     
     // Calculate timeline items (visits + transport segments)
     private var timelineItems: [TimelineItem] {
@@ -26,8 +27,8 @@ struct TimelineJournalView: View {
             // Add the visit
             items.append(.visit(visit))
             
-            // Add transport segment if there's a next visit
-            if index < visits.count - 1 {
+            // Add transport segment if enabled and there's a next visit
+            if showTravelSegments && index < visits.count - 1 {
                 let nextVisit = visits[index + 1]
                 if let departureDate = visit.departureDate {
                     let transport = createTransportSegment(
@@ -48,10 +49,13 @@ struct TimelineJournalView: View {
     private var summaryStats: (distance: Double, visitCount: Int) {
         var totalDistance: Double = 0
         
-        for i in 0..<visits.count - 1 {
-            let location1 = CLLocation(latitude: visits[i].latitude, longitude: visits[i].longitude)
-            let location2 = CLLocation(latitude: visits[i + 1].latitude, longitude: visits[i + 1].longitude)
-            totalDistance += location1.distance(from: location2)
+        // Only calculate distance if there are at least 2 visits
+        if visits.count > 1 {
+            for i in 0..<visits.count - 1 {
+                let location1 = CLLocation(latitude: visits[i].latitude, longitude: visits[i].longitude)
+                let location2 = CLLocation(latitude: visits[i + 1].latitude, longitude: visits[i + 1].longitude)
+                totalDistance += location1.distance(from: location2)
+            }
         }
         
         return (totalDistance, visits.count)
@@ -121,8 +125,12 @@ struct TimelineJournalView: View {
                             TimelineTransportRow(transport: transport)
                         }
                         
-                        Divider()
-                            .padding(.leading, 60)
+                        // Only show divider between items if not a transport row
+                        // or if travel segments are hidden
+                        if !showTravelSegments || item.isVisit {
+                            Divider()
+                                .padding(.leading, 60)
+                        }
                     }
                 }
             }
@@ -224,6 +232,15 @@ enum TimelineItem: Identifiable {
             return visit.id
         case .transport(let segment):
             return segment.id
+        }
+    }
+    
+    var isVisit: Bool {
+        switch self {
+        case .visit:
+            return true
+        case .transport:
+            return false
         }
     }
 }
