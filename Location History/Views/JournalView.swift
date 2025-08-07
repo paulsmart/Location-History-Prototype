@@ -245,9 +245,9 @@ struct JournalView: View {
                     
                     Divider()
                     
-                    // Timeline view
+                    // Timeline view - sort chronologically (oldest first)
                     TimelineJournalView(
-                        visits: filteredVisits,
+                        visits: filteredVisits.sorted { $0.arrivalDate < $1.arrivalDate },
                         trackingService: trackingService
                     )
                 }
