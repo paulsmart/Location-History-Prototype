@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct TimelineListItem: View {
     let visit: LocationVisit
@@ -14,19 +15,22 @@ struct TimelineListItem: View {
     let onConfirmPlace: () -> Void
     let onEditPlace: () -> Void
     
+    @State private var showingPlacePicker = false
+    @Environment(\.modelContext) private var modelContext
+    
     private var isHome: Bool {
         visit.placeName.lowercased().contains("home")
     }
     
-    private var needsConfirmation: Bool {
-        visit.confidence == .low && !visit.hasCustomName
+    private var showSuggestionPills: Bool {
+        (visit.confidence == .low || visit.confidence == .medium) && !visit.hasCustomName
     }
     
     private var placeNameDisplay: String {
-        if needsConfirmation {
+        if visit.confidence == .low && !visit.hasCustomName {
             return "Visited \(visit.placeName)?"
         } else {
-            return visit.placeName + (isHome ? " ()" : "")
+            return visit.placeName
         }
     }
     
@@ -47,85 +51,116 @@ struct TimelineListItem: View {
     }
     
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            // Icon
-            ZStack {
-                Circle()
-                    .fill(isHome ? Color.blue.opacity(0.2) : Color.gray.opacity(0.1))
-                    .frame(width: 40, height: 40)
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                // Icon
+                ZStack {
+                    Circle()
+                        .fill(isHome ? Color.blue.opacity(0.2) : Color.gray.opacity(0.1))
+                        .frame(width: 40, height: 40)
+                    
+                    Image(systemName: isHome ? "house.fill" : "mappin.circle.fill")
+                        .font(.system(size: isHome ? 18 : 20))
+                        .foregroundColor(isHome ? .blue : .gray)
+                }
                 
-                Image(systemName: isHome ? "house.fill" : "mappin.circle.fill")
-                    .font(.system(size: isHome ? 18 : 20))
-                    .foregroundColor(isHome ? .blue : .gray)
-            }
-            
-            // Content
-            VStack(alignment: .leading, spacing: 4) {
-                // Place name
-                Text(placeNameDisplay)
-                    .font(.system(size: 16))
-                    .foregroundColor(.primary)
-                
-                // Address if available and not home
-                if !isHome, let address = visit.address {
-                    Text(address)
+                // Content
+                VStack(alignment: .leading, spacing: 4) {
+                    // Place name with edit button
+                    HStack(spacing: 8) {
+                        Text(placeNameDisplay)
+                            .font(.system(size: 16))
+                            .foregroundColor(.primary)
+                        
+                        // Edit button for all visits
+                        Button(action: { showingPlacePicker = true }) {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 14))
+                                .foregroundColor(.secondary)
+                                .padding(4)
+                                .background(Circle().fill(Color(.systemGray6)))
+                        }
+                        .opacity(showSuggestionPills ? 0 : 1)
+                    }
+                    
+                    // Address if available and not home
+                    if !isHome, let address = visit.address {
+                        Text(address)
+                            .font(.system(size: 14))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                    
+                    // Time range
+                    Text(timeDisplay)
                         .font(.system(size: 14))
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
                 }
                 
-                // Time range
-                Text(timeDisplay)
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
+                Spacer()
                 
-                // Confirmation buttons if needed
-                if needsConfirmation {
-                    HStack(spacing: 12) {
-                        Button(action: onConfirmPlace) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 12, weight: .medium))
-                                Text("Yes")
-                                    .font(.system(size: 14, weight: .medium))
-                            }
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
-                            .background(Color.teal)
-                            .cornerRadius(14)
-                        }
-                        
-                        Button(action: onEditPlace) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 12, weight: .medium))
-                                Text("Edit")
-                                    .font(.system(size: 14, weight: .medium))
-                            }
-                            .foregroundColor(.teal)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
-                            .background(Color.teal.opacity(0.1))
-                            .cornerRadius(14)
-                        }
-                    }
-                    .padding(.top, 4)
+                // Menu button
+                Button(action: onMenuTap) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16))
+                        .foregroundColor(.secondary)
+                        .frame(width: 24, height: 24)
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             
-            Spacer()
-            
-            // Menu button
-            Button(action: onMenuTap) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 16))
-                    .foregroundColor(.secondary)
-                    .frame(width: 24, height: 24)
+            // Suggestion pills for low/medium confidence
+            if showSuggestionPills {
+                PlaceSuggestionPills(
+                    visit: visit,
+                    onConfirm: {
+                        confirmCurrentPlace()
+                    },
+                    onSelectPlace: { placeName in
+                        selectPlace(placeName)
+                    },
+                    onShowMore: {
+                        showingPlacePicker = true
+                    }
+                )
+                .padding(.bottom, 8)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
         .contentShape(Rectangle())
+        .sheet(isPresented: $showingPlacePicker) {
+            PlacePickerSheet(visit: visit)
+        }
+    }
+    
+    private func confirmCurrentPlace() {
+        visit.confidence = .high
+        do {
+            try modelContext.save()
+        } catch {
+            print("Failed to confirm place: \(error)")
+        }
+    }
+    
+    private func selectPlace(_ placeName: String) {
+        visit.placeName = placeName
+        visit.confidence = .high
+        
+        // Check if this is a nickname
+        let customNames = try? modelContext.fetch(FetchDescriptor<CustomLocationName>())
+        if let customNames = customNames {
+            for custom in customNames {
+                if custom.name == placeName {
+                    visit.hasCustomName = true
+                    break
+                }
+            }
+        }
+        
+        do {
+            try modelContext.save()
+        } catch {
+            print("Failed to select place: \(error)")
+        }
     }
 }

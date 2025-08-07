@@ -1,0 +1,515 @@
+//
+//  PlacePickerSheet.swift
+//  Location History
+//
+//  Created by Assistant on 8/6/25.
+//
+
+import SwiftUI
+import SwiftData
+import CoreLocation
+
+struct PlacePickerSheet: View {
+    let visit: LocationVisit
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    
+    @State private var searchText = ""
+    @State private var nearbyPlaces: [PlaceOption] = []
+    @State private var searchResults: [PlaceOption] = []
+    @State private var isLoading = true
+    @State private var isSearching = false
+    
+    @Query private var customLocationNames: [CustomLocationName]
+    
+    // Place option that can be either a nickname or POI
+    struct PlaceOption: Identifiable {
+        let id = UUID()
+        let name: String
+        let subtitle: String
+        let distance: Double
+        let type: PlaceType
+        let coordinate: CLLocationCoordinate2D
+        let confidence: PlaceConfidence?
+        let services: [GeocodingService]
+        let icon: String
+        
+        enum PlaceType {
+            case nickname
+            case poi
+            case smartSuggestion
+        }
+    }
+    
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                // Search bar
+                SearchBar(text: $searchText, onSearchChange: { text in
+                    performSearch(text)
+                })
+                .padding()
+                
+                if isLoading {
+                    Spacer()
+                    ProgressView("Finding nearby places...")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            // Create option if searching
+                            if !searchText.isEmpty {
+                                CreateNicknameOption(name: searchText) {
+                                    createNickname(searchText)
+                                }
+                                .padding(.horizontal)
+                            }
+                            
+                            // Main content
+                            if isSearching && !searchResults.isEmpty {
+                                // Search results
+                                PlacePickerSectionHeader(title: "SEARCH RESULTS")
+                                    .padding(.horizontal)
+                                
+                                ForEach(searchResults) { place in
+                                    PlaceOptionRow(option: place) {
+                                        selectPlace(place)
+                                    }
+                                }
+                            } else if !searchText.isEmpty && searchResults.isEmpty && !isSearching {
+                                // No results
+                                Text("No matching places found")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .padding()
+                                    .frame(maxWidth: .infinity)
+                            } else {
+                                // Nearby places
+                                PlacePickerSectionHeader(title: "NEARBY PLACES")
+                                    .padding(.horizontal)
+                                
+                                ForEach(nearbyPlaces) { place in
+                                    PlaceOptionRow(option: place) {
+                                        selectPlace(place)
+                                    }
+                                }
+                                
+                                if nearbyPlaces.count >= 10 {
+                                    Button("Load more places...") {
+                                        loadMorePlaces()
+                                    }
+                                    .font(.system(size: 15))
+                                    .foregroundColor(.blue)
+                                    .frame(maxWidth: .infinity)
+                                    .padding()
+                                }
+                            }
+                        }
+                        .padding(.vertical)
+                    }
+                }
+            }
+            .navigationTitle("Select Place")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .task {
+            await loadNearbyPlaces()
+        }
+    }
+    
+    private func loadNearbyPlaces() async {
+        isLoading = true
+        
+        var places: [PlaceOption] = []
+        let visitLocation = CLLocation(latitude: visit.latitude, longitude: visit.longitude)
+        
+        // Add custom nicknames that are nearby
+        for customName in customLocationNames {
+            let customLocation = CLLocation(
+                latitude: customName.latitude,
+                longitude: customName.longitude
+            )
+            let distance = visitLocation.distance(from: customLocation)
+            
+            if distance < 500 { // Within 500m
+                places.append(PlaceOption(
+                    name: customName.name,
+                    subtitle: "Your nickname",
+                    distance: distance,
+                    type: .nickname,
+                    coordinate: CLLocationCoordinate2D(
+                        latitude: customName.latitude,
+                        longitude: customName.longitude
+                    ),
+                    confidence: nil,
+                    services: [],
+                    icon: iconForNickname(customName.name)
+                ))
+            }
+        }
+        
+        // Fetch POIs from MultiServiceGeocoder
+        let geocoder = MultiServiceGeocoder()
+        let groupedPlaces = await geocoder.searchNearbyGrouped(
+            coordinate: visit.coordinate,
+            radius: 500
+        )
+        
+        // Convert grouped places to options
+        for grouped in groupedPlaces {
+            places.append(PlaceOption(
+                name: grouped.primaryName,
+                subtitle: formatPOISubtitle(grouped),
+                distance: grouped.distance,
+                type: .poi,
+                coordinate: grouped.coordinate,
+                confidence: grouped.confidence,
+                services: Array(grouped.sourcesFound),
+                icon: iconForCategory(grouped.category)
+            ))
+        }
+        
+        // Add smart suggestions if applicable
+        if let smartSuggestion = await detectSmartSuggestion() {
+            places.insert(smartSuggestion, at: 0)
+        }
+        
+        // Sort by distance
+        nearbyPlaces = places.sorted { $0.distance < $1.distance }
+        isLoading = false
+    }
+    
+    private func detectSmartSuggestion() async -> PlaceOption? {
+        // Use SmartPlaceDetector to check if this should be Home or Work
+        let detector = SmartPlaceDetector(modelContext: modelContext)
+        
+        if await detector.shouldSuggestAsHome(coordinate: visit.coordinate) {
+            return PlaceOption(
+                name: "Set as Home",
+                subtitle: "Based on your visit patterns",
+                distance: 0,
+                type: .smartSuggestion,
+                coordinate: visit.coordinate,
+                confidence: .high,
+                services: [],
+                icon: "house.fill"
+            )
+        } else if await detector.shouldSuggestAsWork(coordinate: visit.coordinate) {
+            return PlaceOption(
+                name: "Set as Work",
+                subtitle: "Based on your visit patterns",
+                distance: 0,
+                type: .smartSuggestion,
+                coordinate: visit.coordinate,
+                confidence: .high,
+                services: [],
+                icon: "briefcase.fill"
+            )
+        }
+        
+        return nil
+    }
+    
+    private func performSearch(_ text: String) {
+        guard !text.isEmpty else {
+            isSearching = false
+            searchResults = []
+            return
+        }
+        
+        // Filter existing nearby places based on search text
+        isSearching = true
+        searchResults = nearbyPlaces.filter { place in
+            place.name.localizedCaseInsensitiveContains(text)
+        }
+    }
+    
+    private func selectPlace(_ option: PlaceOption) {
+        switch option.type {
+        case .nickname, .smartSuggestion:
+            visit.placeName = option.name
+            visit.hasCustomName = true
+            visit.confidence = .high
+            
+        case .poi:
+            visit.placeName = option.name
+            visit.hasCustomName = false
+            visit.confidence = option.confidence ?? .medium
+        }
+        
+        do {
+            try modelContext.save()
+            dismiss()
+        } catch {
+            print("Failed to save place selection: \(error)")
+        }
+    }
+    
+    private func createNickname(_ name: String) {
+        guard !name.isEmpty else { return }
+        
+        // Create custom location name
+        let customName = CustomLocationName(
+            name: name,
+            latitude: visit.latitude,
+            longitude: visit.longitude,
+            radius: 50 // Default 50m radius
+        )
+        modelContext.insert(customName)
+        
+        // Update visit
+        visit.placeName = name
+        visit.hasCustomName = true
+        visit.confidence = .high
+        
+        do {
+            try modelContext.save()
+            dismiss()
+        } catch {
+            print("Failed to create nickname: \(error)")
+        }
+    }
+    
+    private func loadMorePlaces() {
+        // TODO: Implement pagination for more places
+    }
+    
+    // Helper functions
+    private func iconForNickname(_ name: String) -> String {
+        let lowercased = name.lowercased()
+        if lowercased.contains("home") { return "house.fill" }
+        if lowercased.contains("work") || lowercased.contains("office") { return "briefcase.fill" }
+        if lowercased.contains("gym") { return "figure.strengthtraining.traditional" }
+        if lowercased.contains("school") { return "graduationcap.fill" }
+        if lowercased.contains("mom") || lowercased.contains("dad") || lowercased.contains("parent") { return "heart.fill" }
+        return "star.fill"
+    }
+    
+    private func iconForCategory(_ category: String?) -> String {
+        guard let category = category?.lowercased() else { return "mappin.circle.fill" }
+        
+        if category.contains("coffee") || category.contains("cafe") { return "cup.and.saucer.fill" }
+        if category.contains("restaurant") || category.contains("food") { return "fork.knife" }
+        if category.contains("bank") || category.contains("atm") { return "building.columns.fill" }
+        if category.contains("store") || category.contains("shop") { return "cart.fill" }
+        if category.contains("fitness") || category.contains("gym") { return "figure.strengthtraining.traditional" }
+        if category.contains("transit") || category.contains("station") { return "tram.fill" }
+        if category.contains("hotel") || category.contains("lodging") { return "bed.double.fill" }
+        if category.contains("medical") || category.contains("hospital") { return "cross.fill" }
+        if category.contains("education") || category.contains("school") { return "graduationcap.fill" }
+        
+        return "mappin.circle.fill"
+    }
+    
+    private func formatPOISubtitle(_ place: GroupedPlace) -> String {
+        var parts: [String] = []
+        
+        if let category = place.category {
+            parts.append(category.replacingOccurrences(of: "_", with: " ").capitalized)
+        }
+        
+        parts.append("\(place.confidence.label) conf.")
+        
+        return parts.joined(separator: " • ")
+    }
+    
+    private func formatSearchResultSubtitle(_ place: UnifiedPlace, distance: Double) -> String {
+        var parts: [String] = []
+        
+        if let address = place.address {
+            parts.append(address)
+        } else if let category = place.category {
+            parts.append(category.replacingOccurrences(of: "_", with: " ").capitalized)
+        }
+        
+        return parts.joined(separator: " • ")
+    }
+}
+
+// MARK: - Subviews
+
+struct SearchBar: View {
+    @Binding var text: String
+    let onSearchChange: (String) -> Void
+    
+    var body: some View {
+        HStack {
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(.secondary)
+            
+            TextField("Type to search or create...", text: $text)
+                .textFieldStyle(.plain)
+                .onChange(of: text) { oldValue, newValue in
+                    onSearchChange(newValue)
+                }
+            
+            if !text.isEmpty {
+                Button(action: { text = "" }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+        .padding(10)
+        .background(Color(.systemGray6))
+        .cornerRadius(10)
+    }
+}
+
+struct CreateNicknameOption: View {
+    let name: String
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundColor(.green)
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Create \"\(name)\"")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.primary)
+                    
+                    Text("Save as your nickname")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                
+                Spacer()
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+            .background(Color(.systemGray6))
+            .cornerRadius(10)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct PlaceOptionRow: View {
+    let option: PlacePickerSheet.PlaceOption
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                // Distance
+                Text(formatDistance(option.distance))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.blue)
+                    .frame(width: 45, alignment: .trailing)
+                
+                // Icon
+                Image(systemName: option.icon)
+                    .font(.system(size: 18))
+                    .foregroundColor(iconColor(for: option.type))
+                    .frame(width: 24)
+                
+                // Content
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(option.name)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.primary)
+                    
+                    Text(option.subtitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    
+                    // Service indicators for POIs
+                    if option.type == .poi && !option.services.isEmpty {
+                        ServiceIndicatorRow(services: option.services)
+                    }
+                    
+                    // Visual indicator for nicknames
+                    if option.type == .nickname {
+                        Rectangle()
+                            .fill(Color.blue.opacity(0.3))
+                            .frame(height: 1)
+                            .frame(maxWidth: 100)
+                    }
+                }
+                
+                Spacer()
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+    
+    private func formatDistance(_ distance: Double) -> String {
+        if distance < 1 {
+            return "Here"
+        } else if distance < 100 {
+            return "\(Int(distance))m"
+        } else if distance < 1000 {
+            return "\(Int(distance/10)*10)m"
+        } else {
+            return String(format: "%.1fkm", distance/1000)
+        }
+    }
+    
+    private func iconColor(for type: PlacePickerSheet.PlaceOption.PlaceType) -> Color {
+        switch type {
+        case .nickname: return .blue
+        case .poi: return .secondary
+        case .smartSuggestion: return .orange
+        }
+    }
+}
+
+struct ServiceIndicatorRow: View {
+    let services: [GeocodingService]
+    
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(services, id: \.self) { service in
+                HStack(spacing: 2) {
+                    Image(systemName: service.icon)
+                        .font(.system(size: 10))
+                        .foregroundColor(Color(hex: service.color) ?? .gray)
+                    Text(service.abbreviation)
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+}
+
+struct PlacePickerSectionHeader: View {
+    let title: String
+    
+    var body: some View {
+        Text(title)
+            .font(.caption)
+            .fontWeight(.medium)
+            .foregroundColor(.secondary)
+    }
+}
+
+// Extension for service abbreviations
+extension GeocodingService {
+    var abbreviation: String {
+        switch self {
+        case .apple: return "Apple"
+        case .google: return "Google"
+        case .foursquare: return "4SQ"
+        case .openStreetMap: return "OSM"
+        case .here: return "HERE"
+        case .mapbox: return "Mapbox"
+        }
+    }
+}
