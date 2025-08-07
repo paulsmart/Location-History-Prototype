@@ -76,7 +76,10 @@ struct TimelineListItem: View {
                             .foregroundColor(.primary)
                         
                         // Edit button for all visits
-                        Button(action: { showingPlacePicker = true }) {
+                        Button(action: { 
+                            print("📝 Edit button tapped for visit: \(visit.placeName)")
+                            showingPlacePicker = true 
+                        }) {
                             Image(systemName: "pencil")
                                 .font(.system(size: 14))
                                 .foregroundColor(.secondary)

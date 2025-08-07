@@ -21,11 +21,13 @@ struct PlacePickerSheet: View {
     @State private var isSearching = false
     @State private var showingUpdateAllAlert = false
     @State private var pendingPlaceSelection: PlaceOption?
+    @State private var selectedPlace: PlaceOption?
+    @State private var hasLoadedPlaces = false
     
     @Query private var customLocationNames: [CustomLocationName]
     
     // Place option that can be either a nickname or POI
-    struct PlaceOption: Identifiable {
+    struct PlaceOption: Identifiable, Equatable {
         let id = UUID()
         let name: String
         let subtitle: String
@@ -36,16 +38,31 @@ struct PlacePickerSheet: View {
         let services: [GeocodingService]
         let icon: String
         
-        enum PlaceType {
+        enum PlaceType: Equatable {
             case nickname
             case poi
             case smartSuggestion
+        }
+        
+        static func == (lhs: PlaceOption, rhs: PlaceOption) -> Bool {
+            lhs.id == rhs.id
         }
     }
     
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // Inline map preview
+                if !isLoading && !nearbyPlaces.isEmpty {
+                    PlacePickerMapView(
+                        visitLocation: visit.coordinate,
+                        nearbyPlaces: nearbyPlaces,
+                        selectedPlace: $selectedPlace
+                    )
+                    .padding(.horizontal)
+                    .padding(.top)
+                }
+                
                 // Search bar
                 SearchBar(text: $searchText, onSearchChange: { text in
                     performSearch(text)
@@ -76,7 +93,11 @@ struct PlacePickerSheet: View {
                                     .padding(.horizontal)
                                 
                                 ForEach(searchResults) { place in
-                                    PlaceOptionRow(option: place) {
+                                    PlaceOptionRow(
+                                        option: place,
+                                        isSelected: selectedPlace?.id == place.id
+                                    ) {
+                                        selectedPlace = place
                                         selectPlace(place)
                                     }
                                 }
@@ -93,7 +114,11 @@ struct PlacePickerSheet: View {
                                     .padding(.horizontal)
                                 
                                 ForEach(nearbyPlaces) { place in
-                                    PlaceOptionRow(option: place) {
+                                    PlaceOptionRow(
+                                        option: place,
+                                        isSelected: selectedPlace?.id == place.id
+                                    ) {
+                                        selectedPlace = place
                                         selectPlace(place)
                                     }
                                 }
@@ -124,7 +149,17 @@ struct PlacePickerSheet: View {
             }
         }
         .task {
-            await loadNearbyPlaces()
+            // Only load places once to prevent reloading on keyboard appearance
+            if !hasLoadedPlaces {
+                await loadNearbyPlaces()
+                hasLoadedPlaces = true
+            }
+        }
+        .onAppear {
+            print("🔍 PlacePickerSheet appeared for visit: \(visit.placeName)")
+        }
+        .onDisappear {
+            print("🔍 PlacePickerSheet disappeared")
         }
         .alert("Update All Visits?", isPresented: $showingUpdateAllAlert) {
             Button("This Visit Only") {
@@ -142,6 +177,7 @@ struct PlacePickerSheet: View {
     }
     
     private func loadNearbyPlaces() async {
+        print("📍 Loading nearby places for location: \(visit.coordinate)")
         isLoading = true
         
         var places: [PlaceOption] = []
@@ -200,6 +236,10 @@ struct PlacePickerSheet: View {
         
         // Sort by distance
         nearbyPlaces = places.sorted { $0.distance < $1.distance }
+        print("📍 Loaded \(nearbyPlaces.count) nearby places")
+        if let smartPlace = nearbyPlaces.first(where: { $0.type == .smartSuggestion }) {
+            print("🏠 Smart suggestion found: \(smartPlace.name)")
+        }
         isLoading = false
     }
     
@@ -379,6 +419,9 @@ struct SearchBar: View {
             
             TextField("Type to search or create...", text: $text)
                 .textFieldStyle(.plain)
+                .autocorrectionDisabled(true)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.default)
                 .onChange(of: text) { oldValue, newValue in
                     onSearchChange(newValue)
                 }
@@ -430,6 +473,7 @@ struct CreateNicknameOption: View {
 
 struct PlaceOptionRow: View {
     let option: PlacePickerSheet.PlaceOption
+    var isSelected: Bool = false
     let action: () -> Void
     
     var body: some View {
@@ -475,6 +519,7 @@ struct PlaceOptionRow: View {
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 16)
+            .background(isSelected ? Color.blue.opacity(0.1) : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
